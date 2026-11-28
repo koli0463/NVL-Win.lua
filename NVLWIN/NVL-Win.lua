@@ -6173,6 +6173,7 @@ end)
 
 -- 4. Screen Hitmarker Overlay
 local HitmarkerState = { Enabled = false, Color = Color3.fromRGB(255, 255, 255) }
+;(function()
 local HitmarkerGui = Instance.new("ScreenGui")
 HitmarkerGui.Name = "NVL_HitmarkerHUD"
 HitmarkerGui.ResetOnSpawn = false
@@ -6214,6 +6215,7 @@ NVL_Connect(UserInputService.InputBegan, function(inp, gpe)
 		end
 	end
 end)
+end)()
 
 local AppearanceCard = ConfigTab:CreateCard({
 	Title = "UI Appearance & Effects",
