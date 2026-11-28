@@ -6158,6 +6158,7 @@ CrosshairCard:CreateSlider({
 
 -- 3. Performance & Telemetry Mini-HUD
 local PerfHUDState = { Enabled = false }
+do
 local PerfHUDFrame = nil
 local PerfHUDFpsLbl, PerfHUDPingLbl, PerfHUDMemLbl
 
@@ -6264,6 +6265,7 @@ task.spawn(function()
 		end
 	end
 end)
+end
 
 -- 4. Screen Hitmarker Overlay
 local HitmarkerState = { Enabled = false, Color = Color3.fromRGB(255, 255, 255) }
@@ -6311,6 +6313,7 @@ NVL_Connect(UserInputService.InputBegan, function(inp, gpe)
 end)
 end)()
 
+do
 local AppearanceCard = ConfigTab:CreateCard({
 	Title = "UI Appearance & Effects",
 	Side = "right",
@@ -6504,6 +6507,7 @@ ConfigCard:CreateButton({
 })
 
 -- Auto-Load Config if set
+end
 task.spawn(function()
 	task.wait(0.5)
 	local autoCfg = MemoryUI:GetAutoload()
