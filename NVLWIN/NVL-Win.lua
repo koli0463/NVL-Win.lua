@@ -79,12 +79,19 @@ MemoryAssets = MemoryAssets or { Icons = {} }
 -- Load Library
 local MemoryUI = nil
 pcall(function()
-	if isfile and isfile("uisimbl/lib.lua") then
-		MemoryUI = loadstring(readfile("uisimbl/lib.lua"))()
+	if isfile and isfile("NVLWIN/lib.lua") then
+		MemoryUI = loadstring(readfile("NVLWIN/lib.lua"))()
 	elseif isfile and isfile("lib.lua") then
 		MemoryUI = loadstring(readfile("lib.lua"))()
+	elseif isfile and isfile("uisimbl/lib.lua") then
+		MemoryUI = loadstring(readfile("uisimbl/lib.lua"))()
 	elseif isfile and isfile("uisimbl/memory_library.lua") then
 		MemoryUI = loadstring(readfile("uisimbl/memory_library.lua"))()
+	else
+		local rawLib = game:HttpGet("https://raw.githubusercontent.com/koli0463/NVL-Win.lua/main/NVLWIN/lib.lua")
+		if rawLib and #rawLib > 0 then
+			MemoryUI = loadstring(rawLib)()
+		end
 	end
 end)
 
@@ -1844,6 +1851,7 @@ VisualsFolder.Parent = CoreGui
 local LinesGui = Instance.new("ScreenGui")
 LinesGui.Name = "NVL_ESP_Lines"
 LinesGui.ResetOnSpawn = false
+LinesGui.IgnoreGuiInset = true
 LinesGui.DisplayOrder = 10
 LinesGui.Parent = CoreGui
 
@@ -1868,8 +1876,38 @@ local function GetPlayerRelationColor(player, defaultColor)
 end
 
 local PlayerESPCache = {}
-local TracerLines = {}
-local SkeletonLines = {}
+
+-- Clean previous Drawing ESP objects if re-executed
+if getgenv().__NVL_DrawingCleanup then
+	pcall(getgenv().__NVL_DrawingCleanup)
+end
+
+local function NewDraw(drawType, props)
+	local d = Drawing.new(drawType)
+	if props then
+		for k, v in pairs(props) do
+			d[k] = v
+		end
+	end
+	return d
+end
+
+local function HideDrawingSet(d)
+	if not d then return end
+	d.BoxOutline.Visible = false
+	d.Box.Visible = false
+	d.FilledBox.Visible = false
+	for _, c in pairs(d.Corners) do c.Visible = false end
+	d.HpBg.Visible = false
+	d.HpFill.Visible = false
+	d.HpText.Visible = false
+	d.NameText.Visible = false
+	d.DistText.Visible = false
+	d.WeaponText.Visible = false
+	d.Tracer.Visible = false
+	d.Arrow.Visible = false
+	for _, b in ipairs(d.Bones) do b.Visible = false end
+end
 
 local function CleanupPlayerESP(player)
 	local cache = PlayerESPCache[player]
@@ -1882,20 +1920,29 @@ local function CleanupPlayerESP(player)
 		if cache.Highlight and cache.Highlight.Parent then
 			cache.Highlight:Destroy()
 		end
-		if cache.BillboardGui and cache.BillboardGui.Parent then
-			cache.BillboardGui:Destroy()
+		if cache.Drawings then
+			local d = cache.Drawings
+			pcall(function() d.BoxOutline:Remove() end)
+			pcall(function() d.Box:Remove() end)
+			pcall(function() d.FilledBox:Remove() end)
+			for _, c in pairs(d.Corners) do pcall(function() c:Remove() end) end
+			pcall(function() d.HpBg:Remove() end)
+			pcall(function() d.HpFill:Remove() end)
+			pcall(function() d.HpText:Remove() end)
+			pcall(function() d.NameText:Remove() end)
+			pcall(function() d.DistText:Remove() end)
+			pcall(function() d.WeaponText:Remove() end)
+			pcall(function() d.Tracer:Remove() end)
+			pcall(function() d.Arrow:Remove() end)
+			for _, b in ipairs(d.Bones) do pcall(function() b:Remove() end) end
 		end
 		PlayerESPCache[player] = nil
 	end
-	if TracerLines[player] then
-		pcall(function() TracerLines[player]:Destroy() end)
-		TracerLines[player] = nil
-	end
-	if SkeletonLines[player] then
-		for _, b in ipairs(SkeletonLines[player]) do
-			pcall(function() b:Destroy() end)
-		end
-		SkeletonLines[player] = nil
+end
+
+getgenv().__NVL_DrawingCleanup = function()
+	for p in pairs(PlayerESPCache) do
+		CleanupPlayerESP(p)
 	end
 end
 
@@ -1909,17 +1956,13 @@ local function CreateOrUpdatePlayerESP(player)
 	if not hrp or not hum then return end
 
 	local existing = PlayerESPCache[player]
-	if existing and existing.Character == char and existing.Highlight and existing.Highlight.Parent then
+	if existing and existing.Character == char and existing.Drawings then
 		return
 	end
 
 	CleanupPlayerESP(player)
 
 	local chamsFill = GetPlayerRelationColor(player, VisualsState.ChamsColor)
-	local boxStrokeColor = GetPlayerRelationColor(player, VisualsState.BoxColor)
-	local nameTextColor = GetPlayerRelationColor(player, VisualsState.NameColor)
-
-	-- 1. Native Highlight (0 FPS overhead - C++ engine GPU render)
 	local hl = Instance.new("Highlight")
 	hl.Name = player.Name .. "_HL"
 	hl.Adornee = char
@@ -1931,197 +1974,39 @@ local function CreateOrUpdatePlayerESP(player)
 	hl.Enabled = VisualsState.Enabled and VisualsState.Chams and (hum.Health > 0)
 	hl.Parent = VisualsFolder
 
-	-- 2. Native BillboardGui (0 FPS overhead - C++ engine GPU render)
-	local bbg = Instance.new("BillboardGui")
-	bbg.Name = player.Name .. "_BBG"
-	bbg.Adornee = hrp
-	bbg.Size = UDim2.new(5.2, 0, 5.8, 0)
-	bbg.StudsOffset = Vector3.new(-0.2, -0.1, 0)
-	bbg.AlwaysOnTop = VisualsState.ThroughWalls
-	bbg.LightInfluence = 0
-	bbg.ClipsDescendants = false
-	bbg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	bbg.MaxDistance = VisualsState.RenderDistance
-	bbg.Enabled = VisualsState.Enabled and (hum.Health > 0)
-	bbg.Parent = VisualsFolder
+	local drawings = {
+		FilledBox = NewDraw("Square", { Filled = true, Thickness = 1, Visible = false, ZIndex = 1 }),
+		BoxOutline = NewDraw("Square", { Filled = false, Thickness = 3, Color = Color3.fromRGB(0, 0, 0), Visible = false, ZIndex = 2 }),
+		Box = NewDraw("Square", { Filled = false, Thickness = 1.5, Visible = false, ZIndex = 3 }),
+		Corners = {
+			TL_H = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 4 }),
+			TL_V = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 4 }),
+			TR_H = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 4 }),
+			TR_V = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 4 }),
+			BL_H = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 4 }),
+			BL_V = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 4 }),
+			BR_H = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 4 }),
+			BR_V = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 4 }),
+		},
+		HpBg = NewDraw("Square", { Filled = true, Color = Color3.fromRGB(12, 12, 16), Visible = false, ZIndex = 4 }),
+		HpFill = NewDraw("Square", { Filled = true, Visible = false, ZIndex = 5 }),
+		HpText = NewDraw("Text", { Size = 12, Center = false, Outline = true, Color = Color3.fromRGB(255, 255, 255), Visible = false, ZIndex = 6 }),
+		NameText = NewDraw("Text", { Size = 13, Center = true, Outline = true, Text = player.DisplayName, Visible = false, ZIndex = 6 }),
+		DistText = NewDraw("Text", { Size = 12, Center = true, Outline = true, Color = Color3.fromRGB(190, 195, 210), Visible = false, ZIndex = 6 }),
+		WeaponText = NewDraw("Text", { Size = 12, Center = true, Outline = true, Color = Color3.fromRGB(220, 220, 235), Visible = false, ZIndex = 6 }),
+		Tracer = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 3 }),
+		Arrow = NewDraw("Triangle", { Filled = true, Visible = false, ZIndex = 7 }),
+		Bones = {},
+	}
+	for i = 1, 14 do
+		drawings.Bones[i] = NewDraw("Line", { Thickness = 1.5, Visible = false, ZIndex = 3 })
+	end
 
-	-- Black Outline Wrapper
-	local outlineFrame = Instance.new("Frame")
-	outlineFrame.Name = "BoxOutline"
-	outlineFrame.Size = UDim2.new(1, -34, 1, 2)
-	outlineFrame.Position = UDim2.new(0, 33, 0, -1)
-	outlineFrame.BackgroundTransparency = 1
-	outlineFrame.Visible = VisualsState.Boxes and VisualsState.BoxOutline
-	outlineFrame.Parent = bbg
-
-	local outStroke = Instance.new("UIStroke")
-	outStroke.Color = Color3.fromRGB(0, 0, 0)
-	outStroke.Thickness = 1
-	outStroke.LineJoinMode = Enum.LineJoinMode.Miter
-	outStroke.Parent = outlineFrame
-
-	-- Main Bounding Box
-	local boxFrame = Instance.new("Frame")
-	boxFrame.Name = "Box"
-	boxFrame.Size = UDim2.new(1, -36, 1, 0)
-	boxFrame.Position = UDim2.new(0, 34, 0, 0)
-	boxFrame.BackgroundTransparency = VisualsState.FilledBox and VisualsState.FilledBoxTransparency or 1
-	boxFrame.BackgroundColor3 = VisualsState.FilledBoxColor
-	boxFrame.BorderSizePixel = 0
-	boxFrame.Visible = VisualsState.Boxes
-	boxFrame.Parent = bbg
-
-	local boxStroke = Instance.new("UIStroke")
-	boxStroke.Name = "BoxStroke"
-	boxStroke.Color = boxStrokeColor
-	boxStroke.Thickness = 1.5
-	boxStroke.LineJoinMode = Enum.LineJoinMode.Miter
-	boxStroke.Parent = boxFrame
-
-	-- Name Tag
-	local nameLbl = Instance.new("TextLabel")
-	nameLbl.Name = "NameLabel"
-	nameLbl.Size = UDim2.new(0, 240, 0, 16)
-	nameLbl.Position = UDim2.new(0.5, 17, 0, -18)
-	nameLbl.AnchorPoint = Vector2.new(0.5, 1)
-	nameLbl.BackgroundTransparency = 1
-	nameLbl.Font = Enum.Font.GothamBold
-	nameLbl.TextSize = VisualsState.FontSize
-	nameLbl.TextColor3 = nameTextColor
-	nameLbl.TextStrokeTransparency = 0.4
-	nameLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	nameLbl.Text = player.DisplayName
-	nameLbl.Visible = VisualsState.NameTags
-	nameLbl.Parent = bbg
-
-	-- Health Bar Frame (Always in positive coords to prevent quad-clipping)
-	local hpFrame = Instance.new("Frame")
-	hpFrame.Name = "HealthBar"
-	hpFrame.Size = UDim2.new(0, 4, 1, 0)
-	hpFrame.Position = UDim2.new(0, 26, 0, 0)
-	hpFrame.BackgroundColor3 = Color3.fromRGB(15, 16, 20)
-	hpFrame.BorderSizePixel = 0
-	hpFrame.ZIndex = 10
-	hpFrame.Visible = VisualsState.HealthBar
-	hpFrame.Parent = bbg
-
-	local hpStroke = Instance.new("UIStroke")
-	hpStroke.Color = Color3.fromRGB(0, 0, 0)
-	hpStroke.Thickness = 1
-	hpStroke.Parent = hpFrame
-
-	local curHealth = math.max(hum.Health, 0)
-	local maxHealth = math.max(hum.MaxHealth, 1)
-	local pct = math.clamp(curHealth / maxHealth, 0, 1)
-
-	local hpFill = Instance.new("Frame")
-	hpFill.Name = "Fill"
-	hpFill.Size = UDim2.new(1, 0, pct, 0)
-	hpFill.Position = UDim2.new(0, 0, 1 - pct, 0)
-	hpFill.BackgroundColor3 = GetHealthColor(pct)
-	hpFill.BorderSizePixel = 0
-	hpFill.ZIndex = 11
-	hpFill.Parent = hpFrame
-
-	local hpText = Instance.new("TextLabel")
-	hpText.Name = "HealthText"
-	hpText.Size = UDim2.new(0, 22, 0, 14)
-	hpText.AnchorPoint = Vector2.new(1, 0)
-	hpText.Position = UDim2.new(0, 24, math.clamp(1 - pct, 0, 0.9), 0)
-	hpText.BackgroundTransparency = 1
-	hpText.Font = Enum.Font.GothamBold
-	hpText.TextSize = 10
-	hpText.TextColor3 = Color3.fromRGB(255, 255, 255)
-	hpText.TextStrokeTransparency = 0
-	hpText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	hpText.TextXAlignment = Enum.TextXAlignment.Right
-	hpText.Text = tostring(math.floor(curHealth))
-	hpText.ZIndex = 12
-	hpText.Visible = VisualsState.HealthText
-	hpText.Parent = bbg
-
-	-- Distance Label (Meters under box)
-	local distLbl = Instance.new("TextLabel")
-	distLbl.Name = "DistanceLabel"
-	distLbl.Size = UDim2.new(0, 200, 0, 14)
-	distLbl.Position = UDim2.new(0.5, 17, 1, 4)
-	distLbl.AnchorPoint = Vector2.new(0.5, 0)
-	distLbl.BackgroundTransparency = 1
-	distLbl.Font = Enum.Font.GothamMedium
-	distLbl.TextSize = 9
-	distLbl.TextColor3 = Color3.fromRGB(180, 185, 200)
-	distLbl.TextStrokeTransparency = 0.5
-	distLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	local initCamPos = Camera and Camera.CFrame.Position or Vector3.zero
-	local initDist = (hrp.Position - initCamPos).Magnitude
-	distLbl.Text = string.format("[%dm]", math.floor(initDist))
-	distLbl.Visible = VisualsState.Distance
-	distLbl.Parent = bbg
-
-	-- Weapon Label
-	local weaponLbl = Instance.new("TextLabel")
-	weaponLbl.Name = "WeaponLabel"
-	weaponLbl.Size = UDim2.new(0, 200, 0, 14)
-	weaponLbl.Position = UDim2.new(0.5, 17, 1, 18)
-	weaponLbl.AnchorPoint = Vector2.new(0.5, 0)
-	weaponLbl.Position = UDim2.new(0.5, 0, 1, 4)
-	weaponLbl.AnchorPoint = Vector2.new(0.5, 0)
-	weaponLbl.BackgroundTransparency = 1
-	weaponLbl.Font = Enum.Font.GothamMedium
-	weaponLbl.TextSize = 9
-	weaponLbl.TextColor3 = Color3.fromRGB(200, 200, 210)
-	weaponLbl.TextStrokeTransparency = 0.5
-	weaponLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	local activeTool = char:FindFirstChildOfClass("Tool")
-	weaponLbl.Text = activeTool and ("[" .. activeTool.Name .. "]") or ""
-	weaponLbl.Visible = VisualsState.EquippedWeapon
-	weaponLbl.Parent = bbg
-
-	-- 100% Event-Driven Listeners (No polling loops!)
 	local connections = {}
-
-	local hpConn = hum.HealthChanged:Connect(function(newHp)
-		local newCur = math.max(newHp, 0)
-		local newMax = math.max(hum.MaxHealth, 1)
-		local newPct = math.clamp(newCur / newMax, 0, 1)
-
-		hpFill.Size = UDim2.new(1, 0, newPct, 0)
-		hpFill.Position = UDim2.new(0, 0, 1 - newPct, 0)
-		hpFill.BackgroundColor3 = GetHealthColor(newPct)
-
-		hpText.Text = tostring(math.floor(newCur))
-		hpText.Position = UDim2.new(0, 24, math.clamp(1 - newPct, 0, 0.9), 0)
-
-		if newCur <= 0 then
-			hl.Enabled = false
-			bbg.Enabled = false
-		else
-			hl.Enabled = VisualsState.Enabled and VisualsState.Chams
-			bbg.Enabled = VisualsState.Enabled
-		end
-	end)
-	table.insert(connections, hpConn)
-
-	local diedConn = hum.Died:Connect(function()
+	table.insert(connections, hum.Died:Connect(function()
 		hl.Enabled = false
-		bbg.Enabled = false
-	end)
-	table.insert(connections, diedConn)
-
-	local childAddConn = char.ChildAdded:Connect(function(child)
-		if child:IsA("Tool") then
-			weaponLbl.Text = "[" .. child.Name .. "]"
-		end
-	end)
-	table.insert(connections, childAddConn)
-
-	local childRemConn = char.ChildRemoved:Connect(function(child)
-		if child:IsA("Tool") then
-			local remainingTool = char:FindFirstChildOfClass("Tool")
-			weaponLbl.Text = remainingTool and ("[" .. remainingTool.Name .. "]") or ""
-		end
-	end)
-	table.insert(connections, childRemConn)
+		HideDrawingSet(drawings)
+	end))
 
 	PlayerESPCache[player] = {
 		Player = player,
@@ -2129,35 +2014,21 @@ local function CreateOrUpdatePlayerESP(player)
 		Hrp = hrp,
 		Hum = hum,
 		Highlight = hl,
-		BillboardGui = bbg,
-		BoxOutlineFrame = outlineFrame,
-		BoxFrame = boxFrame,
-		BoxStroke = boxStroke,
-		NameLabel = nameLbl,
-		HealthBarFrame = hpFrame,
-		HealthFill = hpFill,
-		HealthText = hpText,
-		DistanceLabel = distLbl,
-		WeaponLabel = weaponLbl,
+		Drawings = drawings,
 		Connections = connections,
 	}
 end
 
 local function SetupPlayer(player)
 	if player == lp then return end
-
-	player.CharacterAdded:Connect(function(newChar)
+	player.CharacterAdded:Connect(function()
 		task.delay(0.2, function()
-			if player.Parent then
-				CreateOrUpdatePlayerESP(player)
-			end
+			if player.Parent then CreateOrUpdatePlayerESP(player) end
 		end)
 	end)
-
 	player.CharacterRemoving:Connect(function()
 		CleanupPlayerESP(player)
 	end)
-
 	if player.Character then
 		CreateOrUpdatePlayerESP(player)
 	end
@@ -2165,272 +2036,257 @@ end
 
 local function RefreshAllESP()
 	for player, data in pairs(PlayerESPCache) do
-		if data and data.BillboardGui and data.BillboardGui.Parent then
+		if data and data.Highlight and data.Highlight.Parent then
 			local hum = data.Hum
 			local isAlive = hum and hum.Health > 0
-
-			local chamsFill = GetPlayerRelationColor(player, VisualsState.ChamsColor)
-			local boxStrokeColor = GetPlayerRelationColor(player, VisualsState.BoxColor)
-			local nameTextColor = GetPlayerRelationColor(player, VisualsState.NameColor)
-
-			-- Highlight
-			if data.Highlight and data.Highlight.Parent then
-				data.Highlight.Enabled = VisualsState.Enabled and VisualsState.Chams and isAlive
-				data.Highlight.FillColor = chamsFill
-				data.Highlight.OutlineColor = VisualsState.ChamsOutlineColor
-				data.Highlight.OutlineTransparency = VisualsState.ChamsOutline and 0 or 1
-				data.Highlight.DepthMode = VisualsState.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
-			end
-
-			-- BillboardGui
-			data.BillboardGui.Enabled = VisualsState.Enabled and isAlive
-			data.BillboardGui.AlwaysOnTop = VisualsState.ThroughWalls
-			data.BillboardGui.MaxDistance = VisualsState.RenderDistance
-
-			-- Box & Outline
-			if data.BoxFrame and data.BoxFrame.Parent then
-				data.BoxFrame.Visible = VisualsState.Boxes
-				data.BoxFrame.BackgroundTransparency = VisualsState.FilledBox and VisualsState.FilledBoxTransparency or 1
-				data.BoxFrame.BackgroundColor3 = VisualsState.FilledBoxColor
-			end
-			if data.BoxStroke and data.BoxStroke.Parent then
-				data.BoxStroke.Color = boxStrokeColor
-			end
-			if data.BoxOutlineFrame and data.BoxOutlineFrame.Parent then
-				data.BoxOutlineFrame.Visible = VisualsState.Boxes and VisualsState.BoxOutline
-			end
-
-			-- Name Tag
-			if data.NameLabel and data.NameLabel.Parent then
-				data.NameLabel.Visible = VisualsState.NameTags
-				data.NameLabel.TextSize = VisualsState.FontSize
-				data.NameLabel.TextColor3 = nameTextColor
-			end
-
-			-- Health Bar
-			if data.HealthBarFrame and data.HealthBarFrame.Parent then
-				data.HealthBarFrame.Visible = VisualsState.HealthBar
-			end
-			if data.HealthText and data.HealthText.Parent then
-				data.HealthText.Visible = VisualsState.HealthText
-			end
-
-			-- Distance
-			if data.DistanceLabel and data.DistanceLabel.Parent then
-				data.DistanceLabel.Visible = VisualsState.Distance
-			end
-
-			-- Weapon
-			if data.WeaponLabel and data.WeaponLabel.Parent then
-				data.WeaponLabel.Visible = VisualsState.EquippedWeapon
-			end
+			data.Highlight.Enabled = VisualsState.Enabled and VisualsState.Chams and isAlive
+			data.Highlight.FillColor = GetPlayerRelationColor(player, VisualsState.ChamsColor)
+			data.Highlight.OutlineColor = VisualsState.ChamsOutlineColor
+			data.Highlight.OutlineTransparency = VisualsState.ChamsOutline and 0 or 1
+			data.Highlight.DepthMode = VisualsState.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
 		end
 	end
 end
 
--- Initialize ESP for current players
 for _, p in ipairs(Players:GetPlayers()) do
 	SetupPlayer(p)
 end
-
 NVL_Connect(Players.PlayerAdded, SetupPlayer)
 NVL_Connect(Players.PlayerRemoving, CleanupPlayerESP)
 
--- Connect Spectator Relation Changed
 if Spectators and Spectators.SetOnRelationChanged then
-	Spectators.SetOnRelationChanged(function(targetName, relation)
+	Spectators.SetOnRelationChanged(function()
 		RefreshAllESP()
 	end)
 end
 
--- Throttled Background Thread for Distance & Rainbow Mode (0 FPS impact, 0.3s cycle)
-task.spawn(function()
-	while true do
-		task.wait(0.3)
-		if VisualsState.Enabled and (VisualsState.Distance or VisualsState.RainbowMode) then
-			local lpChar = lp and lp.Character
-			local lpHrp = lpChar and (lpChar:FindFirstChild("HumanoidRootPart") or lpChar:FindFirstChild("Head"))
-			local lpPos = lpHrp and lpHrp.Position
-
-			local rainbowColor = nil
-			if VisualsState.RainbowMode then
-				rainbowColor = Color3.fromHSV((tick() * 0.25) % 1, 0.8, 1)
-			end
-
-			for player, data in pairs(PlayerESPCache) do
-				if data and data.BillboardGui and data.BillboardGui.Parent then
-					if VisualsState.RainbowMode and data.Highlight then
-						data.Highlight.FillColor = rainbowColor
-					end
-
-					if data.NameLabel and data.NameLabel.Parent then
-						if VisualsState.Distance and lpPos and data.Hrp and data.Hrp.Parent then
-							local dist = (data.Hrp.Position - lpPos).Magnitude
-							data.NameLabel.Text = string.format("%s [%dm]", player.DisplayName, math.floor(dist))
-						else
-							data.NameLabel.Text = player.DisplayName
-						end
-					end
-
-					if data.DistanceLabel and data.DistanceLabel.Parent and lpPos and data.Hrp and data.Hrp.Parent then
-						local dist = (data.Hrp.Position - lpPos).Magnitude
-						data.DistanceLabel.Text = string.format("[%dm]", math.floor(dist))
-					end
-				end
-			end
-		end
-	end
-end)
-
 -- ========================================================================
--- Tracers & Skeleton ESP Engine (Pure Native GPU Frames - 0 FPS Impact)
+-- Drawing API RenderStepped ESP Loop (Razor-Sharp at Any Distance, 0 Blur)
 -- ========================================================================
-local function GetOrCreateTracerLine(player)
-	if not TracerLines[player] then
-		local line = Instance.new("Frame")
-		line.Name = player.Name .. "_Tracer"
-		line.BackgroundColor3 = VisualsState.TracersColor
-		line.BorderSizePixel = 0
-		line.Visible = false
-		line.ZIndex = 5
-		line.Parent = LinesGui
-		TracerLines[player] = line
-	end
-	return TracerLines[player]
-end
-
-local function GetOrCreateSkeletonLines(player)
-	if not SkeletonLines[player] then
-		local bones = {}
-		for i = 1, 15 do
-			local line = Instance.new("Frame")
-			line.Name = player.Name .. "_Bone_" .. i
-			line.BackgroundColor3 = VisualsState.SkeletonColor
-			line.BorderSizePixel = 0
-			line.Visible = false
-			line.ZIndex = 5
-			line.Parent = LinesGui
-			table.insert(bones, line)
-		end
-		SkeletonLines[player] = bones
-	end
-	return SkeletonLines[player]
-end
-
 NVL_Connect(RunService.RenderStepped, function()
 	if not VisualsState.Enabled then
-		for _, l in pairs(TracerLines) do l.Visible = false end
-		for _, bones in pairs(SkeletonLines) do
-			for _, b in ipairs(bones) do b.Visible = false end
+		for _, data in pairs(PlayerESPCache) do
+			if data.Drawings then HideDrawingSet(data.Drawings) end
 		end
 		return
 	end
 
-	local screenBottom = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+	local vpSize = Camera.ViewportSize
+	local screenCenter = Vector2.new(vpSize.X / 2, vpSize.Y / 2)
+	local screenBottom = Vector2.new(vpSize.X / 2, vpSize.Y)
 	local camPos = Camera.CFrame.Position
+	local rainbowColor = VisualsState.RainbowMode and Color3.fromHSV((tick() * 0.25) % 1, 0.85, 1) or nil
 
-	-- 1. Tracers (Snaplines from bottom center of screen)
-	if VisualsState.Tracers then
-		for player, data in pairs(PlayerESPCache) do
-			local line = GetOrCreateTracerLine(player)
-			local hrp = data.Hrp
-			local hum = data.Hum
-			if hrp and hrp.Parent and hum and hum.Health > 0 then
-				local dist = (camPos - hrp.Position).Magnitude
-				if dist <= VisualsState.RenderDistance then
-					local sPos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
-					if onScreen then
-						local p2 = Vector2.new(sPos.X, sPos.Y)
-						local diff = p2 - screenBottom
-						local len = diff.Magnitude
-						line.Size = UDim2.new(0, len, 0, 1.5)
-						line.Position = UDim2.new(0, (screenBottom.X + p2.X) / 2, 0, (screenBottom.Y + p2.Y) / 2)
-						line.AnchorPoint = Vector2.new(0.5, 0.5)
-						line.Rotation = math.deg(math.atan2(diff.Y, diff.X))
-						line.BackgroundColor3 = GetPlayerRelationColor(player, VisualsState.TracersColor)
-						line.Visible = true
-					else
-						line.Visible = false
-					end
+	for player, data in pairs(PlayerESPCache) do
+		local d = data.Drawings
+		local char = data.Character
+		local hrp = data.Hrp
+		local hum = data.Hum
+
+		if not d or not char or not char.Parent or not hrp or not hrp.Parent or not hum or hum.Health <= 0 then
+			if d then HideDrawingSet(d) end
+			continue
+		end
+
+		local dist = (camPos - hrp.Position).Magnitude
+		if dist > VisualsState.RenderDistance then
+			HideDrawingSet(d)
+			continue
+		end
+
+		local boxCol = rainbowColor or GetPlayerRelationColor(player, VisualsState.BoxColor)
+		local nameCol = rainbowColor or GetPlayerRelationColor(player, VisualsState.NameColor)
+		if rainbowColor and data.Highlight then
+			data.Highlight.FillColor = rainbowColor
+		end
+
+		local head = char:FindFirstChild("Head")
+		local topWorld = (head and head.Position or hrp.Position) + Vector3.new(0, 1.0, 0)
+		local botWorld = hrp.Position - Vector3.new(0, 3.0, 0)
+
+		local top2D = Camera:WorldToViewportPoint(topWorld)
+		local bot2D = Camera:WorldToViewportPoint(botWorld)
+		local hrp2D, hrpOn = Camera:WorldToViewportPoint(hrp.Position)
+
+		if hrpOn and top2D.Z > 0 and bot2D.Z > 0 then
+			d.Arrow.Visible = false
+
+			local boxH = math.max(math.floor(math.abs(bot2D.Y - top2D.Y)), 12)
+			local boxW = math.max(math.floor(boxH * 0.58), 8)
+			local boxX = math.floor(hrp2D.X - boxW / 2)
+			local boxY = math.floor(top2D.Y)
+
+			-- Box / CornerBox / FilledBox
+			local showBox = VisualsState.Boxes
+			local useCorner = VisualsState.CornerBox
+			d.Box.Visible = showBox and not useCorner
+			d.BoxOutline.Visible = showBox and VisualsState.BoxOutline and not useCorner
+			d.FilledBox.Visible = showBox and VisualsState.FilledBox
+
+			if d.Box.Visible then
+				d.Box.Position = Vector2.new(boxX, boxY)
+				d.Box.Size = Vector2.new(boxW, boxH)
+				d.Box.Color = boxCol
+			end
+			if d.BoxOutline.Visible then
+				d.BoxOutline.Position = Vector2.new(boxX, boxY)
+				d.BoxOutline.Size = Vector2.new(boxW, boxH)
+			end
+			if d.FilledBox.Visible then
+				d.FilledBox.Position = Vector2.new(boxX, boxY)
+				d.FilledBox.Size = Vector2.new(boxW, boxH)
+				d.FilledBox.Color = VisualsState.FilledBoxColor
+				d.FilledBox.Transparency = 1 - (VisualsState.FilledBoxTransparency or 0.85)
+			end
+
+			if showBox and useCorner then
+				local cLen = math.max(math.floor(math.min(boxW, boxH) * 0.25), 4)
+				local c = d.Corners
+				for _, line in pairs(c) do line.Color = boxCol; line.Visible = true end
+				c.TL_H.From = Vector2.new(boxX, boxY); c.TL_H.To = Vector2.new(boxX + cLen, boxY)
+				c.TL_V.From = Vector2.new(boxX, boxY); c.TL_V.To = Vector2.new(boxX, boxY + cLen)
+				c.TR_H.From = Vector2.new(boxX + boxW - cLen, boxY); c.TR_H.To = Vector2.new(boxX + boxW, boxY)
+				c.TR_V.From = Vector2.new(boxX + boxW, boxY); c.TR_V.To = Vector2.new(boxX + boxW, boxY + cLen)
+				c.BL_H.From = Vector2.new(boxX, boxY + boxH); c.BL_H.To = Vector2.new(boxX + cLen, boxY + boxH)
+				c.BL_V.From = Vector2.new(boxX, boxY + boxH - cLen); c.BL_V.To = Vector2.new(boxX, boxY + boxH)
+				c.BR_H.From = Vector2.new(boxX + boxW - cLen, boxY + boxH); c.BR_H.To = Vector2.new(boxX + boxW, boxY + boxH)
+				c.BR_V.From = Vector2.new(boxX + boxW, boxY + boxH - cLen); c.BR_V.To = Vector2.new(boxX + boxW, boxY + boxH)
+			else
+				for _, line in pairs(d.Corners) do line.Visible = false end
+			end
+
+			-- Health Bar & Health Text (Never blurs or disappears)
+			local curHp = math.max(hum.Health, 0)
+			local maxHp = math.max(hum.MaxHealth, 1)
+			local pct = math.clamp(curHp / maxHp, 0, 1)
+
+			if VisualsState.HealthBar then
+				local barW = 3
+				local barX = boxX - 6
+				local fillH = math.max(math.floor(boxH * pct), 1)
+				d.HpBg.Visible = true
+				d.HpBg.Position = Vector2.new(barX - 1, boxY - 1)
+				d.HpBg.Size = Vector2.new(barW + 2, boxH + 2)
+
+				d.HpFill.Visible = true
+				d.HpFill.Position = Vector2.new(barX, boxY + (boxH - fillH))
+				d.HpFill.Size = Vector2.new(barW, fillH)
+				d.HpFill.Color = GetHealthColor(pct)
+			else
+				d.HpBg.Visible = false
+				d.HpFill.Visible = false
+			end
+
+			if VisualsState.HealthText then
+				d.HpText.Visible = true
+				d.HpText.Text = tostring(math.floor(curHp))
+				d.HpText.Position = Vector2.new(boxX - 28, boxY + math.floor(boxH * (1 - pct)) - 6)
+			else
+				d.HpText.Visible = false
+			end
+
+			-- Name Tag
+			if VisualsState.NameTags then
+				d.NameText.Visible = true
+				d.NameText.Text = player.DisplayName
+				d.NameText.Size = math.max(VisualsState.FontSize or 13, 12)
+				d.NameText.Color = nameCol
+				d.NameText.Position = Vector2.new(boxX + boxW / 2, boxY - 16)
+			else
+				d.NameText.Visible = false
+			end
+
+			-- Distance
+			local nextY = boxY + boxH + 3
+			if VisualsState.Distance then
+				d.DistText.Visible = true
+				d.DistText.Text = string.format("[%dm]", math.floor(dist))
+				d.DistText.Position = Vector2.new(boxX + boxW / 2, nextY)
+				nextY = nextY + 13
+			else
+				d.DistText.Visible = false
+			end
+
+			-- Weapon
+			if VisualsState.EquippedWeapon then
+				local tool = char:FindFirstChildOfClass("Tool")
+				if tool then
+					d.WeaponText.Visible = true
+					d.WeaponText.Text = "[" .. tool.Name .. "]"
+					d.WeaponText.Position = Vector2.new(boxX + boxW / 2, nextY)
 				else
-					line.Visible = false
+					d.WeaponText.Visible = false
 				end
 			else
-				line.Visible = false
+				d.WeaponText.Visible = false
+			end
+
+			-- Tracers
+			if VisualsState.Tracers then
+				d.Tracer.Visible = true
+				d.Tracer.From = screenBottom
+				d.Tracer.To = Vector2.new(hrp2D.X, hrp2D.Y)
+				d.Tracer.Color = rainbowColor or GetPlayerRelationColor(player, VisualsState.TracersColor)
+			else
+				d.Tracer.Visible = false
+			end
+		else
+			-- Off-screen
+			d.Box.Visible = false; d.BoxOutline.Visible = false; d.FilledBox.Visible = false
+			for _, c in pairs(d.Corners) do c.Visible = false end
+			d.HpBg.Visible = false; d.HpFill.Visible = false; d.HpText.Visible = false
+			d.NameText.Visible = false; d.DistText.Visible = false; d.WeaponText.Visible = false
+			d.Tracer.Visible = false
+
+			if VisualsState.OffScreenArrows then
+				local relPos = Camera.CFrame:PointToObjectSpace(hrp.Position)
+				local angle = math.atan2(relPos.Y, relPos.X)
+				local dir = Vector2.new(math.cos(angle), -math.sin(angle)).Unit
+				local radius = math.min(vpSize.X, vpSize.Y) * 0.42
+				local tip = screenCenter + dir * radius
+				local perp = Vector2.new(-dir.Y, dir.X)
+				d.Arrow.Visible = true
+				d.Arrow.Color = boxCol
+				d.Arrow.PointA = tip
+				d.Arrow.PointB = tip - dir * 14 + perp * 7
+				d.Arrow.PointC = tip - dir * 14 - perp * 7
+			else
+				d.Arrow.Visible = false
 			end
 		end
-	else
-		for _, l in pairs(TracerLines) do l.Visible = false end
-	end
 
-	-- 2. Skeleton ESP (Bones between joints)
-	if VisualsState.Skeleton then
-		for player, data in pairs(PlayerESPCache) do
-			local bones = GetOrCreateSkeletonLines(player)
-			local char = data.Character
-			local hum = data.Hum
-			if char and char.Parent and hum and hum.Health > 0 then
-				local bIdx = 1
-				local function DrawBone(pName1, pName2)
-					local p1 = char:FindFirstChild(pName1)
-					local p2 = char:FindFirstChild(pName2)
-					if p1 and p2 then
-						local sPos1, on1 = Camera:WorldToViewportPoint(p1.Position)
-						local sPos2, on2 = Camera:WorldToViewportPoint(p2.Position)
-						if on1 and on2 then
-							local v1 = Vector2.new(sPos1.X, sPos1.Y)
-							local v2 = Vector2.new(sPos2.X, sPos2.Y)
-							local diff = v2 - v1
-							local len = diff.Magnitude
-							local boneFrame = bones[bIdx]
-							if boneFrame then
-								boneFrame.Size = UDim2.new(0, len, 0, 1.5)
-								boneFrame.Position = UDim2.new(0, (v1.X + v2.X) / 2, 0, (v1.Y + v2.Y) / 2)
-								boneFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-								boneFrame.Rotation = math.deg(math.atan2(diff.Y, diff.X))
-								boneFrame.BackgroundColor3 = VisualsState.SkeletonColor
-								boneFrame.Visible = true
-								bIdx = bIdx + 1
-							end
-						end
+		-- Skeleton ESP
+		if VisualsState.Skeleton then
+			local bIdx = 1
+			local skelCol = rainbowColor or VisualsState.SkeletonColor
+			local function DrawBone(pName1, pName2)
+				local p1 = char:FindFirstChild(pName1)
+				local p2 = char:FindFirstChild(pName2)
+				if p1 and p2 and d.Bones[bIdx] then
+					local s1, on1 = Camera:WorldToViewportPoint(p1.Position)
+					local s2, on2 = Camera:WorldToViewportPoint(p2.Position)
+					if on1 and on2 and s1.Z > 0 and s2.Z > 0 then
+						d.Bones[bIdx].From = Vector2.new(s1.X, s1.Y)
+						d.Bones[bIdx].To = Vector2.new(s2.X, s2.Y)
+						d.Bones[bIdx].Color = skelCol
+						d.Bones[bIdx].Visible = true
+						bIdx = bIdx + 1
 					end
 				end
-
-				if char:FindFirstChild("UpperTorso") then
-					-- R15 Rig
-					DrawBone("Head", "UpperTorso")
-					DrawBone("UpperTorso", "LowerTorso")
-					DrawBone("UpperTorso", "LeftUpperArm")
-					DrawBone("LeftUpperArm", "LeftLowerArm")
-					DrawBone("LeftLowerArm", "LeftHand")
-					DrawBone("UpperTorso", "RightUpperArm")
-					DrawBone("RightUpperArm", "RightLowerArm")
-					DrawBone("RightLowerArm", "RightHand")
-					DrawBone("LowerTorso", "LeftUpperLeg")
-					DrawBone("LeftUpperLeg", "LeftLowerLeg")
-					DrawBone("LeftLowerLeg", "LeftFoot")
-					DrawBone("LowerTorso", "RightUpperLeg")
-					DrawBone("RightUpperLeg", "RightLowerLeg")
-					DrawBone("RightLowerLeg", "RightFoot")
-				elseif char:FindFirstChild("Torso") then
-					-- R6 Rig
-					DrawBone("Head", "Torso")
-					DrawBone("Torso", "Left Arm")
-					DrawBone("Torso", "Right Arm")
-					DrawBone("Torso", "Left Leg")
-					DrawBone("Torso", "Right Leg")
-				end
-
-				for i = bIdx, #bones do
-					bones[i].Visible = false
-				end
-			else
-				for _, b in ipairs(bones) do b.Visible = false end
 			end
-		end
-	else
-		for _, bones in pairs(SkeletonLines) do
-			for _, b in ipairs(bones) do b.Visible = false end
+			if char:FindFirstChild("UpperTorso") then
+				DrawBone("Head", "UpperTorso"); DrawBone("UpperTorso", "LowerTorso")
+				DrawBone("UpperTorso", "LeftUpperArm"); DrawBone("LeftUpperArm", "LeftLowerArm"); DrawBone("LeftLowerArm", "LeftHand")
+				DrawBone("UpperTorso", "RightUpperArm"); DrawBone("RightUpperArm", "RightLowerArm"); DrawBone("RightLowerArm", "RightHand")
+				DrawBone("LowerTorso", "LeftUpperLeg"); DrawBone("LeftUpperLeg", "LeftLowerLeg"); DrawBone("LeftLowerLeg", "LeftFoot")
+				DrawBone("LowerTorso", "RightUpperLeg"); DrawBone("RightUpperLeg", "RightLowerLeg"); DrawBone("RightLowerLeg", "RightFoot")
+			elseif char:FindFirstChild("Torso") then
+				DrawBone("Head", "Torso"); DrawBone("Torso", "Left Arm"); DrawBone("Torso", "Right Arm")
+				DrawBone("Torso", "Left Leg"); DrawBone("Torso", "Right Leg")
+			end
+			for i = bIdx, #d.Bones do d.Bones[i].Visible = false end
+		else
+			for _, b in ipairs(d.Bones) do b.Visible = false end
 		end
 	end
 end)
@@ -2925,6 +2781,7 @@ end
 -- METHOD 2: Full Body & Animation Avatar Engine (Reverse-Engineered 7D Pipeline)
 local function ApplyCustomCharacter(userQuery)
 	if not userQuery or userQuery == "" then return false end
+	BodySystemState.LastUserQuery = userQuery
 	local char = lp.Character
 	if not char or not char.Parent then return false end
 	local hum = char:FindFirstChildOfClass("Humanoid")
@@ -2953,6 +2810,31 @@ local function ApplyCustomCharacter(userQuery)
 		end
 
 		SnapshotOriginalAvatar()
+
+		-- Primary: HumanoidDescription Pipeline (supports Layered Clothing, Dynamic Heads, R15/R6, Animations)
+		local descOk, targetDesc = pcall(function()
+			return Players:GetHumanoidDescriptionFromUserId(numId)
+		end)
+		if descOk and targetDesc and hum then
+			local applied = pcall(function()
+				if hum.ApplyDescriptionClientServer then
+					hum:ApplyDescriptionClientServer(targetDesc)
+				else
+					hum:ApplyDescription(targetDesc)
+				end
+			end)
+			if applied then
+				pcall(function() hum:BuildRigFromAttachments() end)
+				pcall(function()
+					Window:SendNotification({
+						Title = "Custom Character",
+						Description = "Applied HumanoidDescription for ID: " .. tostring(numId),
+						Duration = 2.5,
+					})
+				end)
+				return true
+			end
+		end
 
 		local okApp, app = pcall(function()
 			return Players:GetCharacterAppearanceAsync(numId)
@@ -2995,6 +2877,7 @@ local function ApplyCustomCharacter(userQuery)
 						end
 					end
 				end
+				if hum then pcall(function() hum:BuildRigFromAttachments() end) end
 			end
 
 			-- 4. Full Animation Pack (Locomotion Engine: idle, walk, run, jump, fall, climb, swim, pose)
@@ -3295,10 +3178,21 @@ local function SetKorbloxLeg(enabled)
 end
 
 -- METHOD 5: Body Material Modifier
+local BodySystemState = {
+	AutoReapply = false,
+	LastUserQuery = nil,
+	BodyPreset = "Default",
+	Material = "SmoothPlastic",
+	SkinColor = nil,
+	Headless = false,
+	Korblox = false,
+}
+
 local function SetBodyMaterial(matName, tintColor)
+	BodySystemState.Material = matName or "SmoothPlastic"
 	local char = lp.Character
 	if not char then return end
-	local targetMat = Enum.Material[matName] or Enum.Material.SmoothPlastic
+	local targetMat = Enum.Material[BodySystemState.Material] or Enum.Material.SmoothPlastic
 	for _, p in ipairs(char:GetChildren()) do
 		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
 			p.Material = targetMat
@@ -3306,6 +3200,77 @@ local function SetBodyMaterial(matName, tintColor)
 		end
 	end
 end
+
+local SetSkinColor, ApplyBodyPreset
+do
+	local BodyPresets = {
+		["Default"] = { BodyHeightScale = 1.0, BodyWidthScale = 1.0, BodyDepthScale = 1.0, HeadScale = 1.0, BodyProportionScale = 0, BodyTypeScale = 0 },
+		["Slim / Athletic"] = { BodyHeightScale = 1.05, BodyWidthScale = 0.82, BodyDepthScale = 0.82, HeadScale = 0.95, BodyProportionScale = 0.25, BodyTypeScale = 0.3 },
+		["Chibi / Mini"] = { BodyHeightScale = 0.65, BodyWidthScale = 0.75, BodyDepthScale = 0.75, HeadScale = 1.25, BodyProportionScale = 0, BodyTypeScale = 0 },
+		["Tall / Giant"] = { BodyHeightScale = 1.45, BodyWidthScale = 1.2, BodyDepthScale = 1.2, HeadScale = 1.05, BodyProportionScale = 0.1, BodyTypeScale = 0.2 },
+		["Buff / Heavy"] = { BodyHeightScale = 1.1, BodyWidthScale = 1.45, BodyDepthScale = 1.35, HeadScale = 0.95, BodyProportionScale = 0, BodyTypeScale = 0 },
+		["Blocky R6-Style"] = { BodyHeightScale = 1.0, BodyWidthScale = 1.0, BodyDepthScale = 1.0, HeadScale = 1.0, BodyProportionScale = 0, BodyTypeScale = 0 },
+	}
+
+	SetSkinColor = function(color)
+		BodySystemState.SkinColor = color
+		local char = lp.Character
+		if not char or not color then return end
+		SnapshotOriginalAvatar()
+		local bc = char:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors", char)
+		bc.HeadColor3 = color
+		bc.LeftArmColor3 = color
+		bc.RightArmColor3 = color
+		bc.LeftLegColor3 = color
+		bc.RightLegColor3 = color
+		bc.TorsoColor3 = color
+		for _, p in ipairs(char:GetChildren()) do
+			if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+				p.Color = color
+			end
+		end
+	end
+
+	ApplyBodyPreset = function(presetName)
+		local preset = BodyPresets[presetName]
+		if not preset then return end
+		BodySystemState.BodyPreset = presetName
+		local char = lp.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not hum then return end
+		SnapshotOriginalAvatar()
+		for scaleName, val in pairs(preset) do
+			local obj = hum:FindFirstChild(scaleName)
+			if not obj then
+				obj = Instance.new("NumberValue")
+				obj.Name = scaleName
+				obj.Parent = hum
+			end
+			obj.Value = val
+		end
+	end
+end
+
+NVL_Connect(lp.CharacterAdded, function()
+	if not BodySystemState.AutoReapply then return end
+	task.delay(0.6, function()
+		if BodySystemState.LastUserQuery then
+			ApplyCustomCharacter(BodySystemState.LastUserQuery)
+			task.wait(0.4)
+		end
+		if BodySystemState.BodyPreset and BodySystemState.BodyPreset ~= "Default" then
+			ApplyBodyPreset(BodySystemState.BodyPreset)
+		end
+		if BodySystemState.Material and BodySystemState.Material ~= "SmoothPlastic" then
+			SetBodyMaterial(BodySystemState.Material)
+		end
+		if BodySystemState.SkinColor then
+			SetSkinColor(BodySystemState.SkinColor)
+		end
+		if BodySystemState.Headless then SetHeadless(true) end
+		if BodySystemState.Korblox then SetKorbloxLeg(true) end
+	end)
+end)
 
 -- METHOD 6: Reset Original Skin (Full Reversion: Scales, Limbs, Anims, Clothes, Colors)
 local function ResetOriginalSkin()
@@ -3957,6 +3922,37 @@ do
 	})
 end
 
+CardModSkin:CreateDropdown({
+	Name = "Body Preset",
+	Options = { "Default", "Slim / Athletic", "Chibi / Mini", "Tall / Giant", "Buff / Heavy", "Blocky R6-Style" },
+	Default = "Default",
+	Callback = function(opt)
+		ApplyBodyPreset(opt)
+	end,
+})
+CardModSkin:CreateDropdown({
+	Name = "Body Material",
+	Options = { "SmoothPlastic", "Neon", "ForceField", "Glass", "Metal", "Ice", "Granite", "Foil" },
+	Default = "SmoothPlastic",
+	Callback = function(opt)
+		SetBodyMaterial(opt)
+	end,
+})
+CardModSkin:CreateColorPicker({
+	Name = "Skin Tone Color",
+	Default = Color3.fromRGB(255, 224, 189),
+	Callback = function(c)
+		SetSkinColor(c)
+	end,
+})
+CardModSkin:CreateToggle({
+	Name = "Auto-Reapply on Respawn",
+	Default = false,
+	Callback = function(v)
+		BodySystemState.AutoReapply = v
+	end,
+})
+
 -- ========================================================================
 -- Movement Engine (New Method - CFrame / Velocity Speed & Fly, Bhop, Noclip)
 -- ========================================================================
@@ -4052,20 +4048,25 @@ NVL_Connect(RunService.Heartbeat, function(dt)
 	end
 end)
 
--- Fly Controller (All 7 modes - Strictly preserves Y altitude when hovering, 0 Y-drift)
+-- Fly Controller (All 7 modes - Smooth PlatformStand, 0 physics jitter)
 NVL_Connect(RunService.RenderStepped, function(dt)
-	if not MovementState.FlyEnabled then
-		MovementState._lockedFlyY = nil
-		return
-	end
 	local char = lp.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+	if not MovementState.FlyEnabled then
+		if MovementState._wasFlying then
+			MovementState._wasFlying = false
+			MovementState._lockedFlyY = nil
+			if hum then hum.PlatformStand = false end
+		end
+		return
+	end
 	if not hrp or not hum or hum.Health <= 0 then return end
 
-	-- Maintain natural Freefall animation state without PlatformStand rigidity
-	hum.PlatformStand = false
-	hum:ChangeState(Enum.HumanoidStateType.Freefall)
+	MovementState._wasFlying = true
+	hum.PlatformStand = true
+	hrp.AssemblyAngularVelocity = Vector3.zero
 
 	if not MovementState._lockedFlyY then
 		MovementState._lockedFlyY = hrp.Position.Y

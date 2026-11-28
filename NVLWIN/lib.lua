@@ -2515,13 +2515,31 @@ function MemoryUI:CreateWindow(config)
 	})
 	EnableDragging(TopBar, MainFrame)
 
-	-- Sub-Tabs Holder (Thread, Enemy, Other, Team)
+	-- Sub-Tabs Holder (Thread, Enemy, Other, Team) + Smooth Sliding Pill Indicator
+	local SubTabIndicator = Create("Frame", {
+		Name = "SubTabIndicator",
+		Parent = TopBar,
+		Size = UDim2.new(0, 60, 0, 26),
+		Position = UDim2.new(0, 16, 0.5, -13),
+		BackgroundColor3 = Color3.fromRGB(20, 21, 26),
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 4,
+	})
+	Create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = SubTabIndicator })
+	Create("UIStroke", {
+		Parent = SubTabIndicator,
+		Color = Color3.fromRGB(36, 38, 48),
+		Thickness = 1,
+	})
+
 	local SubTabsHolder = Create("Frame", {
 		Name = "SubTabsHolder",
 		Parent = TopBar,
 		Size = UDim2.new(1, -210, 1, 0),
 		Position = UDim2.new(0, 16, 0, 0),
 		BackgroundTransparency = 1,
+		ZIndex = 5,
 	})
 	Create("UIListLayout", {
 		Parent = SubTabsHolder,
@@ -2844,6 +2862,31 @@ function MemoryUI:CreateWindow(config)
 			end
 		end
 
+		local function MoveSubTabIndicator(targetBtn, instant)
+			if not targetBtn or not targetBtn.Parent then
+				SubTabIndicator.Visible = false
+				return
+			end
+			task.defer(function()
+				if not targetBtn or not targetBtn.Parent then return end
+				local relX = targetBtn.AbsolutePosition.X - TopBar.AbsolutePosition.X
+				local w = targetBtn.AbsoluteSize.X
+				if w <= 0 then return end
+				SubTabIndicator.Visible = true
+				local goalPos = UDim2.new(0, relX, 0.5, -13)
+				local goalSize = UDim2.new(0, w, 0, 26)
+				if instant then
+					SubTabIndicator.Position = goalPos
+					SubTabIndicator.Size = goalSize
+				else
+					Tween(SubTabIndicator, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+						Position = goalPos,
+						Size = goalSize,
+					})
+				end
+			end)
+		end
+
 		local function RenderSubTabs()
 			for _, ch in ipairs(SubTabsHolder:GetChildren()) do
 				if ch:IsA("TextButton") or ch:IsA("Frame") or ch:IsA("TextLabel") then
@@ -2852,6 +2895,8 @@ function MemoryUI:CreateWindow(config)
 			end
 
 			if Tab.SubTabs and #Tab.SubTabs > 0 then
+				local activeBtn = nil
+				local subButtons = {}
 				for _, sName in ipairs(Tab.SubTabs) do
 					local isAct = (sName == Tab.CurrentSubTab)
 					local pBtn = Create("TextButton", {
@@ -2859,36 +2904,39 @@ function MemoryUI:CreateWindow(config)
 						Parent = SubTabsHolder,
 						AutomaticSize = Enum.AutomaticSize.X,
 						Size = UDim2.new(0, 0, 0, 26),
-						BackgroundColor3 = isAct and Color3.fromRGB(20, 21, 26) or Color3.fromRGB(0, 0, 0),
-						BackgroundTransparency = isAct and 0 or 1,
+						BackgroundTransparency = 1,
 						BorderSizePixel = 0,
 						Font = Enum.Font.GothamBold,
 						Text = sName,
 						TextColor3 = isAct and Theme.TextBright or Color3.fromRGB(120, 120, 130),
 						TextSize = 11,
 						AutoButtonColor = false,
-						ZIndex = 5,
+						ZIndex = 6,
 					})
-					Create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = pBtn })
 					Create("UIPadding", {
 						Parent = pBtn,
 						PaddingLeft = UDim.new(0, 12),
 						PaddingRight = UDim.new(0, 12),
 					})
-					local pStroke = Create("UIStroke", {
-						Parent = pBtn,
-						Color = isAct and Color3.fromRGB(36, 38, 48) or Color3.fromRGB(0, 0, 0),
-						Transparency = isAct and 0 or 1,
-						Thickness = 1,
-					})
+					subButtons[sName] = pBtn
+					if isAct then activeBtn = pBtn end
 
 					pBtn.MouseButton1Click:Connect(function()
+						if Tab.CurrentSubTab == sName then return end
 						MemoryUI:CloseActiveDropdown()
 						Tab.CurrentSubTab = sName
-						RenderSubTabs()
+						for name, btn in pairs(subButtons) do
+							Tween(btn, TweenInfo.new(0.18), {
+								TextColor3 = (name == sName) and Theme.TextBright or Color3.fromRGB(120, 120, 130)
+							})
+						end
+						MoveSubTabIndicator(pBtn, false)
 						FilterCardsBySubTab()
 					end)
 				end
+				MoveSubTabIndicator(activeBtn, true)
+			else
+				SubTabIndicator.Visible = false
 			end
 			MemoryUI:CloseActiveDropdown()
 			FilterCardsBySubTab()
@@ -3238,10 +3286,10 @@ function MemoryUI:CreateWindow(config)
 							Position = UDim2.new(1, -15, 0.5, -6)
 						})
 						if not skipFlash then
-							task.delay(3, function()
+							task.delay(0.5, function()
 								if flashToken == myToken and currentState and Pill and Pill.Parent then
-									Tween(Pill, TweenInfo.new(0.35), { BackgroundColor3 = Theme.Accent })
-									Tween(PillStroke, TweenInfo.new(0.35), { Color = Theme.Accent })
+									Tween(Pill, TweenInfo.new(0.25), { BackgroundColor3 = Theme.Accent })
+									Tween(PillStroke, TweenInfo.new(0.25), { Color = Theme.Accent })
 								end
 							end)
 						end
@@ -3357,7 +3405,7 @@ function MemoryUI:CreateWindow(config)
 
 				Create("TextLabel", {
 					Parent = Row,
-					Size = UDim2.new(0, 85, 1, 0),
+					Size = UDim2.new(0, 125, 1, 0),
 					Position = UDim2.new(0, 12, 0, 0),
 					BackgroundTransparency = 1,
 					Font = Enum.Font.GothamMedium,
@@ -3365,6 +3413,7 @@ function MemoryUI:CreateWindow(config)
 					TextColor3 = Theme.TextBright,
 					TextSize = 11.5,
 					TextXAlignment = Enum.TextXAlignment.Left,
+					TextTruncate = Enum.TextTruncate.AtEnd,
 					ZIndex = 4,
 				})
 
@@ -3372,8 +3421,8 @@ function MemoryUI:CreateWindow(config)
 				local SliderHitbox = Create("TextButton", {
 					Name = "SliderHitbox",
 					Parent = Row,
-					Size = UDim2.new(1, -192, 0, 32),
-					Position = UDim2.new(0, 95, 0.5, -16),
+					Size = UDim2.new(1, -242, 0, 32),
+					Position = UDim2.new(0, 145, 0.5, -16),
 					BackgroundTransparency = 1,
 					Text = "",
 					AutoButtonColor = false,
