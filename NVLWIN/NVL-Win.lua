@@ -2778,6 +2778,16 @@ local function CopyOutfitFromPlayer(targetPlayerName)
 	print(string.format("[NVL-Win] Cloned outfit from server player: %s", targetPlayerName))
 end
 
+local BodySystemState = {
+	AutoReapply = false,
+	LastUserQuery = nil,
+	BodyPreset = "Default",
+	Material = "SmoothPlastic",
+	SkinColor = nil,
+	Headless = false,
+	Korblox = false,
+}
+
 -- METHOD 2: Full Body & Animation Avatar Engine (Reverse-Engineered 7D Pipeline)
 local function ApplyCustomCharacter(userQuery)
 	if not userQuery or userQuery == "" then return false end
@@ -2810,31 +2820,6 @@ local function ApplyCustomCharacter(userQuery)
 		end
 
 		SnapshotOriginalAvatar()
-
-		-- Primary: HumanoidDescription Pipeline (supports Layered Clothing, Dynamic Heads, R15/R6, Animations)
-		local descOk, targetDesc = pcall(function()
-			return Players:GetHumanoidDescriptionFromUserId(numId)
-		end)
-		if descOk and targetDesc and hum then
-			local applied = pcall(function()
-				if hum.ApplyDescriptionClientServer then
-					hum:ApplyDescriptionClientServer(targetDesc)
-				else
-					hum:ApplyDescription(targetDesc)
-				end
-			end)
-			if applied then
-				pcall(function() hum:BuildRigFromAttachments() end)
-				pcall(function()
-					Window:SendNotification({
-						Title = "Custom Character",
-						Description = "Applied HumanoidDescription for ID: " .. tostring(numId),
-						Duration = 2.5,
-					})
-				end)
-				return true
-			end
-		end
 
 		local okApp, app = pcall(function()
 			return Players:GetCharacterAppearanceAsync(numId)
@@ -3178,16 +3163,6 @@ local function SetKorbloxLeg(enabled)
 end
 
 -- METHOD 5: Body Material Modifier
-local BodySystemState = {
-	AutoReapply = false,
-	LastUserQuery = nil,
-	BodyPreset = "Default",
-	Material = "SmoothPlastic",
-	SkinColor = nil,
-	Headless = false,
-	Korblox = false,
-}
-
 local function SetBodyMaterial(matName, tintColor)
 	BodySystemState.Material = matName or "SmoothPlastic"
 	local char = lp.Character
