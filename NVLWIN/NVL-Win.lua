@@ -3813,6 +3813,20 @@ local CardModSkin = PlayersTab:CreateCard({
 local SelectedSkinPreset = "10442891740"
 local CustomSkinUserQuery = ""
 local CustomSkinAssetQuery = ""
+local SelectedCopierPlayer = ""
+
+CardModSkin:CreateToggle({
+	Name = "Custom Character",
+	Default = false,
+	Callback = function(v)
+		if v then
+			local target = (CustomSkinUserQuery ~= "" and CustomSkinUserQuery) or SelectedSkinPreset
+			ApplyCustomCharacter(target)
+		else
+			ResetOriginalSkin()
+		end
+	end,
+})
 
 CardModSkin:CreateDropdown({
 	Name = "Featured Avatar Profiles",
@@ -3993,6 +4007,44 @@ CardModSkin:CreateToggle({
 		BodySystemState.AutoReapply = v
 	end,
 })
+
+do
+	local function GetPlayerNames()
+		local list = {}
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= lp then table.insert(list, p.Name) end
+		end
+		if #list == 0 then table.insert(list, "No Players") end
+		return list
+	end
+
+	local copierDD = CardModSkin:CreateDropdown({
+		Name = "Ingame Player Copier",
+		Options = GetPlayerNames(),
+		Default = GetPlayerNames()[1],
+		Callback = function(opt)
+			if opt ~= "No Players" then
+				SelectedCopierPlayer = opt
+			end
+		end,
+	})
+	CardModSkin:CreateButton({
+		Name = "Copy Ingame Player",
+		Callback = function()
+			if SelectedCopierPlayer ~= "" then
+				CopyIngamePlayer(SelectedCopierPlayer)
+			end
+		end,
+	})
+	NVL_Connect(Players.PlayerAdded, function()
+		if copierDD and copierDD.Refresh then pcall(copierDD.Refresh, GetPlayerNames()) end
+	end)
+	NVL_Connect(Players.PlayerRemoving, function()
+		task.defer(function()
+			if copierDD and copierDD.Refresh then pcall(copierDD.Refresh, GetPlayerNames()) end
+		end)
+	end)
+end
 
 -- ========================================================================
 -- Movement Engine (New Method - CFrame / Velocity Speed & Fly, Bhop, Noclip)
