@@ -254,8 +254,27 @@ local CombatState = {
 	ResolverRefresh = 3.0,
 	ResolverVoidBonus = 5.0,
 	ResolverDistPenalty = 2.0,
+
+	-- Backtrack Target Visual Ghost (Resolver & Prediction based)
+	BacktrackEnabled = false,
+	BacktrackMode = "Resolver Ghost",
+	BacktrackColor = Color3.fromRGB(186, 145, 252),
+	BacktrackTransparency = 0.55,
 }
 getgenv().CombatState = CombatState
+local NVL_ResolverToggles = {}
+local _syncingResolver = false
+local function SetResolverSynced(val)
+	if _syncingResolver then return end
+	_syncingResolver = true
+	CombatState.Resolver = val
+	for _, tog in ipairs(NVL_ResolverToggles) do
+		if tog and tog.Set and tog.Get and tog.Get() ~= val then
+			pcall(tog.Set, val)
+		end
+	end
+	_syncingResolver = false
+end
 
 local CurrentTarget = nil
 local CurrentTargetPart = nil
@@ -943,6 +962,14 @@ CardGeneral:CreateToggle({
 	end,
 })
 
+table.insert(NVL_ResolverToggles, CardGeneral:CreateToggle({
+	Name = "Auto Resolver",
+	Default = true,
+	Callback = function(v)
+		SetResolverSynced(v)
+	end,
+}))
+
 CardGeneral:CreateToggle({
 	Name = "Anti Step",
 	Default = true,
@@ -1416,13 +1443,194 @@ CardAimbotAccRight:CreateSlider({
 		CombatState.Hitchance = v
 	end,
 })
-CardAimbotAccRight:CreateToggle({
+table.insert(NVL_ResolverToggles, CardAimbotAccRight:CreateToggle({
 	Name = "Anti-Desync Resolver",
 	Default = true,
 	Callback = function(v)
-		CombatState.Resolver = v
+		SetResolverSynced(v)
+	end,
+}))
+CardAimbotAccRight:CreateToggle({
+	Name = "Backtrack Target",
+	Default = false,
+	ColorBadge = true,
+	ColorValue = CombatState.BacktrackColor,
+	Callback = function(v)
+		CombatState.BacktrackEnabled = v
+	end,
+	ColorCallback = function(c)
+		CombatState.BacktrackColor = c
 	end,
 })
+CardAimbotAccRight:CreateDropdown({
+	Name = "Backtrack Mode",
+	Options = { "Resolver Ghost", "Prediction Ghost", "History Trail", "Wireframe Box", "Centroid Cluster", "Velocity Vector", "Hybrid Dual" },
+	Default = "Resolver Ghost",
+	Callback = function(opt)
+		CombatState.BacktrackMode = opt
+	end,
+})
+CardAimbotAccRight:CreateSlider({
+	Name = "Backtrack Transparency",
+	Min = 0,
+	Max = 0.95,
+	Default = 0.55,
+	Decimals = 2,
+	Callback = function(v)
+		CombatState.BacktrackTransparency = v
+	end,
+})
+
+-- ========================================================================
+-- Backtrack Target Visual Ghost Engine (7 Modes, 0 Collision, 0 FPS Impact)
+-- ========================================================================
+do
+	local btFolder = CoreGui:FindFirstChild("NVL_Backtrack_Folder")
+	if btFolder then btFolder:Destroy() end
+	btFolder = Instance.new("Folder")
+	btFolder.Name = "NVL_Backtrack_Folder"
+	btFolder.Parent = CoreGui
+
+	local btParts = {}
+	local btDualPart = nil
+	local btWireBox = nil
+	local btTrailParts = {}
+	local btVectorPart = nil
+
+	local function MakeGhostBox(name, size)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size or Vector3.new(2.2, 5.2, 1.4)
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Color = CombatState.BacktrackColor
+		p.Transparency = 1
+		p.Parent = btFolder
+		local hl = Instance.new("Highlight", p)
+		hl.FillColor = CombatState.BacktrackColor
+		hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+		hl.FillTransparency = 0.5
+		hl.OutlineTransparency = 0.2
+		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		return p
+	end
+
+	local function HideAllBacktrack()
+		for _, p in pairs(btParts) do p.Transparency = 1; local h = p:FindFirstChildOfClass("Highlight"); if h then h.Enabled = false end end
+		if btDualPart then btDualPart.Transparency = 1; local h = btDualPart:FindFirstChildOfClass("Highlight"); if h then h.Enabled = false end end
+		if btWireBox then btWireBox.Visible = false end
+		if btVectorPart then btVectorPart.Transparency = 1 end
+		for _, tp in ipairs(btTrailParts) do tp.Transparency = 1; local h = tp:FindFirstChildOfClass("Highlight"); if h then h.Enabled = false end end
+	end
+
+	NVL_Connect(RunService.RenderStepped, function()
+		if not CombatState.BacktrackEnabled then
+			HideAllBacktrack()
+			return
+		end
+
+		local tgt = CombatState.LockedPlayer or CurrentTarget
+		if not tgt then
+			HideAllBacktrack()
+			return
+		end
+
+		local isPlr = typeof(tgt) == "Instance" and tgt:IsA("Player")
+		local char = isPlr and tgt.Character or tgt
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if not char or not hum or hum.Health <= 0 or not hrp then
+			HideAllBacktrack()
+			return
+		end
+
+		local rawPos = hrp.Position
+		local resolvedPos = ResolveTargetPosition(tgt, rawPos)
+		local vel = hrp.AssemblyLinearVelocity or Vector3.zero
+		local predOffset = (CombatState.Prediction and CombatState.Prediction > 0) and (vel * CombatState.Prediction) or Vector3.zero
+		local predictedPos = resolvedPos + predOffset
+
+		local mode = CombatState.BacktrackMode or "Resolver Ghost"
+		local col = CombatState.BacktrackColor
+		local trans = CombatState.BacktrackTransparency or 0.55
+
+		if not btParts.main then btParts.main = MakeGhostBox("BT_Main", Vector3.new(2.2, 5.2, 1.4)) end
+		local mainBox = btParts.main
+		local mainHL = mainBox:FindFirstChildOfClass("Highlight")
+
+		HideAllBacktrack()
+
+		local rot = hrp.CFrame - hrp.CFrame.Position
+
+		if mode == "Wireframe Box" then
+			mainBox.CFrame = CFrame.new(resolvedPos) * rot
+			mainBox.Transparency = 1
+			if not btWireBox then
+				btWireBox = Instance.new("SelectionBox", btFolder)
+				btWireBox.LineThickness = 0.04
+			end
+			btWireBox.Adornee = mainBox
+			btWireBox.Color3 = col
+			btWireBox.Visible = true
+		elseif mode == "History Trail" then
+			local hist = ResolverHistory[tgt]
+			local samples = hist and hist.samples
+			if samples and #samples >= 2 then
+				local step = math.max(1, math.floor(#samples / 5))
+				local idx = 0
+				for i = #samples, 1, -step do
+					idx = idx + 1
+					if idx > 5 then break end
+					if not btTrailParts[idx] then btTrailParts[idx] = MakeGhostBox("BT_Trail_" .. idx, Vector3.new(2.0, 5.0, 1.2)) end
+					local tp = btTrailParts[idx]
+					tp.CFrame = CFrame.new(samples[i].pos) * rot
+					tp.Color = col
+					tp.Transparency = math.clamp(trans + (idx * 0.08), 0.1, 0.92)
+					local thl = tp:FindFirstChildOfClass("Highlight")
+					if thl then thl.Enabled = true; thl.FillColor = col; thl.FillTransparency = tp.Transparency end
+				end
+			end
+		elseif mode == "Velocity Vector" then
+			mainBox.CFrame = CFrame.new(resolvedPos) * rot
+			mainBox.Color = col; mainBox.Transparency = trans
+			if mainHL then mainHL.Enabled = true; mainHL.FillColor = col; mainHL.FillTransparency = trans end
+			if vel.Magnitude > 1 then
+				if not btVectorPart then
+					btVectorPart = Instance.new("Part", btFolder)
+					btVectorPart.Name = "BT_Vector"
+					btVectorPart.Anchored = true; btVectorPart.CanCollide = false; btVectorPart.CanTouch = false; btVectorPart.CanQuery = false
+					btVectorPart.Material = Enum.Material.Neon
+				end
+				local len = math.clamp(vel.Magnitude * (CombatState.Prediction > 0 and CombatState.Prediction or 0.15), 1, 20)
+				btVectorPart.Size = Vector3.new(0.25, 0.25, len)
+				btVectorPart.CFrame = CFrame.new(resolvedPos, resolvedPos + vel.Unit) * CFrame.new(0, 0, -len / 2)
+				btVectorPart.Color = col
+				btVectorPart.Transparency = 0.15
+			end
+		elseif mode == "Hybrid Dual" then
+			mainBox.CFrame = CFrame.new(resolvedPos) * rot
+			mainBox.Color = col; mainBox.Transparency = trans
+			if mainHL then mainHL.Enabled = true; mainHL.FillColor = col; mainHL.FillTransparency = trans end
+			if not btDualPart then btDualPart = MakeGhostBox("BT_Dual", Vector3.new(2.2, 5.2, 1.4)) end
+			btDualPart.CFrame = CFrame.new(predictedPos) * rot
+			btDualPart.Color = Color3.fromRGB(115, 235, 130)
+			btDualPart.Transparency = trans
+			local dhl = btDualPart:FindFirstChildOfClass("Highlight")
+			if dhl then dhl.Enabled = true; dhl.FillColor = Color3.fromRGB(115, 235, 130); dhl.FillTransparency = trans end
+		else
+			-- "Resolver Ghost", "Prediction Ghost", "Centroid Cluster"
+			local targetPos = (mode == "Prediction Ghost") and predictedPos or resolvedPos
+			mainBox.CFrame = CFrame.new(targetPos) * rot
+			mainBox.Color = col
+			mainBox.Transparency = trans
+			if mainHL then mainHL.Enabled = true; mainHL.FillColor = col; mainHL.FillTransparency = trans end
+		end
+	end)
+end
 CardAimbotAccRight:CreateDropdown({
 	Name = "Resolver Algorithm",
 	Options = { "Spatial Density Cluster (UE)", "Centroid Density", "Kalman Prediction", "Velocity Extrapolation", "Inverse Acceleration", "Delta Angle Centroid", "History Rewind Tick" },
@@ -2564,13 +2772,43 @@ local function SnapshotOriginalAvatar()
 	}
 end
 
--- Universal Rig-Agnostic Welder
+-- Universal Rig-Agnostic Welder (Layered Clothing / WrapLayer Safe - Zero Stretching)
 local function SafeWeldAccessory(acc, targetChar)
 	local handle = acc:FindFirstChild("Handle")
 	if not handle then return false end
 	handle.CanCollide = false
 	handle.Massless = true
 	handle.CastShadow = false
+	handle.Anchored = false
+
+	local hum = targetChar:FindFirstChildOfClass("Humanoid")
+	local wrapLayer = handle:FindFirstChildOfClass("WrapLayer") or acc:FindFirstChildWhichIsA("WrapLayer", true)
+
+	-- Layered Clothing (Sweaters, Long Sleeves, Jackets): MUST use Humanoid:AddAccessory to prevent cage stretching!
+	if wrapLayer and hum then
+		wrapLayer.Enabled = true
+		for _, w in ipairs(handle:GetChildren()) do
+			if w:IsA("Weld") or w:IsA("WeldConstraint") then
+				pcall(function() w:Destroy() end)
+			end
+		end
+		local addedOk = pcall(function()
+			hum:AddAccessory(acc)
+		end)
+		if addedOk and acc.Parent == targetChar then
+			return true
+		end
+	end
+
+	-- Standard Rigid Accessory / Hat / Hair
+	if hum then
+		local addedOk = pcall(function()
+			hum:AddAccessory(acc)
+		end)
+		if addedOk and acc.Parent == targetChar then
+			return true
+		end
+	end
 
 	local accAtt = handle:FindFirstChildOfClass("Attachment")
 	if accAtt then
@@ -3648,6 +3886,77 @@ CardModSkin:CreateButton({
 	end,
 })
 
+do
+	local function SetBodyScale(scaleName, val)
+		local char = lp.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not hum then return end
+		local obj = hum:FindFirstChild(scaleName)
+		if not obj then
+			obj = Instance.new("NumberValue")
+			obj.Name = scaleName
+			obj.Parent = hum
+		end
+		obj.Value = val
+	end
+
+	local sHeight = CardModSkin:CreateSlider({
+		Name = "Body Height",
+		Min = 0.5,
+		Max = 2.0,
+		Default = 1.0,
+		Decimals = 2,
+		Callback = function(v) SetBodyScale("BodyHeightScale", v) end,
+	})
+	local sWidth = CardModSkin:CreateSlider({
+		Name = "Body Width",
+		Min = 0.5,
+		Max = 2.0,
+		Default = 1.0,
+		Decimals = 2,
+		Callback = function(v) SetBodyScale("BodyWidthScale", v) end,
+	})
+	local sDepth = CardModSkin:CreateSlider({
+		Name = "Body Depth",
+		Min = 0.5,
+		Max = 2.0,
+		Default = 1.0,
+		Decimals = 2,
+		Callback = function(v) SetBodyScale("BodyDepthScale", v) end,
+	})
+	local sHead = CardModSkin:CreateSlider({
+		Name = "Head Scale",
+		Min = 0.5,
+		Max = 2.0,
+		Default = 1.0,
+		Decimals = 2,
+		Callback = function(v) SetBodyScale("HeadScale", v) end,
+	})
+	local sProp = CardModSkin:CreateSlider({
+		Name = "Body Proportions",
+		Min = 0,
+		Max = 1.0,
+		Default = 0,
+		Decimals = 2,
+		Callback = function(v) SetBodyScale("BodyProportionScale", v) end,
+	})
+	CardModSkin:CreateButton({
+		Name = "Reset Body Scales",
+		Callback = function()
+			if sHeight and sHeight.Set then sHeight.Set(1.0) end
+			if sWidth and sWidth.Set then sWidth.Set(1.0) end
+			if sDepth and sDepth.Set then sDepth.Set(1.0) end
+			if sHead and sHead.Set then sHead.Set(1.0) end
+			if sProp and sProp.Set then sProp.Set(0) end
+			SetBodyScale("BodyHeightScale", 1.0)
+			SetBodyScale("BodyWidthScale", 1.0)
+			SetBodyScale("BodyDepthScale", 1.0)
+			SetBodyScale("HeadScale", 1.0)
+			SetBodyScale("BodyProportionScale", 0)
+		end,
+	})
+end
+
 -- ========================================================================
 -- Movement Engine (New Method - CFrame / Velocity Speed & Fly, Bhop, Noclip)
 -- ========================================================================
@@ -3743,9 +4052,12 @@ NVL_Connect(RunService.Heartbeat, function(dt)
 	end
 end)
 
--- Fly Controller (CFrame and Velocity modes - Keeps natural falling animation without locking character)
+-- Fly Controller (All 7 modes - Strictly preserves Y altitude when hovering, 0 Y-drift)
 NVL_Connect(RunService.RenderStepped, function(dt)
-	if not MovementState.FlyEnabled then return end
+	if not MovementState.FlyEnabled then
+		MovementState._lockedFlyY = nil
+		return
+	end
 	local char = lp.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -3754,6 +4066,10 @@ NVL_Connect(RunService.RenderStepped, function(dt)
 	-- Maintain natural Freefall animation state without PlatformStand rigidity
 	hum.PlatformStand = false
 	hum:ChangeState(Enum.HumanoidStateType.Freefall)
+
+	if not MovementState._lockedFlyY then
+		MovementState._lockedFlyY = hrp.Position.Y
+	end
 
 	local camCF = Workspace.CurrentCamera.CFrame
 	local moveDir = Vector3.zero
@@ -3765,7 +4081,9 @@ NVL_Connect(RunService.RenderStepped, function(dt)
 	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0, 1, 0) end
 	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then moveDir = moveDir - Vector3.new(0, 1, 0) end
 
+	local isMovingVert = (moveDir.Magnitude > 0 and math.abs(moveDir.Unit.Y) > 0.01)
 	local flyMode = MovementState.FlyMode or "CFrame"
+
 	if flyMode == "Velocity" then
 		if moveDir.Magnitude > 0 then
 			hrp.AssemblyLinearVelocity = moveDir.Unit * MovementState.FlySpeed
@@ -3788,6 +4106,7 @@ NVL_Connect(RunService.RenderStepped, function(dt)
 		local pUnit = (pDir.Magnitude > 0 and pDir.Unit) or Vector3.zero
 		hrp.CFrame = CFrame.new(Vector3.new(hrp.Position.X, MovementState._heliY, hrp.Position.Z) + (pUnit * (MovementState.FlySpeed * dt)), hrp.Position + camCF.LookVector)
 		hrp.AssemblyLinearVelocity = Vector3.zero
+		MovementState._lockedFlyY = MovementState._heliY
 	elseif flyMode == "Hover Anti-Gravity" then
 		hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z)
 		if moveDir.Magnitude > 0 then
@@ -3795,8 +4114,10 @@ NVL_Connect(RunService.RenderStepped, function(dt)
 		end
 	elseif flyMode == "Camera Align" then
 		hrp.AssemblyLinearVelocity = Vector3.zero
-		local look = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z).Unit
-		hrp.CFrame = CFrame.new(hrp.Position, hrp.Position + look)
+		local look = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
+		if look.Magnitude > 0.01 then
+			hrp.CFrame = CFrame.new(hrp.Position, hrp.Position + look.Unit)
+		end
 		if moveDir.Magnitude > 0 then
 			hrp.CFrame = hrp.CFrame + (moveDir.Unit * (MovementState.FlySpeed * dt))
 		end
@@ -3813,6 +4134,29 @@ NVL_Connect(RunService.RenderStepped, function(dt)
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		if moveDir.Magnitude > 0 then
 			hrp.CFrame = hrp.CFrame + (moveDir.Unit * (MovementState.FlySpeed * dt))
+		end
+	end
+
+	-- Strictly hold Y altitude when not ascending/descending (prevents -Y gravity drift)
+	if isMovingVert then
+		MovementState._lockedFlyY = hrp.Position.Y
+	elseif flyMode ~= "Helicopter" then
+		local rot = hrp.CFrame - hrp.CFrame.Position
+		hrp.CFrame = CFrame.new(hrp.Position.X, MovementState._lockedFlyY, hrp.Position.Z) * rot
+		local curV = hrp.AssemblyLinearVelocity
+		hrp.AssemblyLinearVelocity = Vector3.new(curV.X, 0, curV.Z)
+	end
+end)
+
+NVL_Connect(RunService.Heartbeat, function()
+	if not MovementState.FlyEnabled or not MovementState._lockedFlyY then return end
+	local char = lp.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+	if not UserInputService:IsKeyDown(Enum.KeyCode.Space) and not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+		local curV = hrp.AssemblyLinearVelocity
+		if math.abs(curV.Y) > 0.01 then
+			hrp.AssemblyLinearVelocity = Vector3.new(curV.X, 0, curV.Z)
 		end
 	end
 end)
@@ -5197,10 +5541,13 @@ local TargetHUDState = {
 local CrosshairState = {
 	Enabled = false,
 	Style = "Neverlose",
+	PositionMode = "Center", -- Center, Follow Mouse, Follow Target
+	AnimMode = "None", -- None, Spin, Pulse Gap, Rainbow, Spin + Pulse, Recoil Kick, Heartbeat
 	Color = Color3.fromRGB(186, 145, 252),
 	Size = 10,
 	Gap = 4,
 	Thickness = 2,
+	_recoilOffset = 0,
 }
 
 -- 1. Target Info HUD (Draggable Neverlose Card)
@@ -5495,9 +5842,82 @@ local function RefreshCrosshair()
 	end
 end
 
+NVL_Connect(UserInputService.InputBegan, function(inp, gpe)
+	if not gpe and CrosshairState.Enabled and inp.UserInputType == Enum.UserInputType.MouseButton1 then
+		if CrosshairState.AnimMode == "Recoil Kick" then
+			CrosshairState._recoilOffset = 8
+		end
+	end
+end)
+
 NVL_Connect(RunService.RenderStepped, function(dt)
-	if CrosshairState.Enabled and CrosshairState.Style == "Dynamic Spin" then
-		CrosshairCenter.Rotation = (CrosshairCenter.Rotation + dt * 140) % 360
+	if not CrosshairState.Enabled then return end
+
+	-- 1. Position Mode (Center / Follow Mouse / Follow Target)
+	local posMode = CrosshairState.PositionMode or "Center"
+	if posMode == "Follow Mouse" then
+		local mp = UserInputService:GetMouseLocation()
+		CrosshairCenter.Position = UDim2.new(0, mp.X, 0, mp.Y)
+	elseif posMode == "Follow Target" then
+		local placed = false
+		local tgt = CombatState.LockedPlayer or CurrentTarget
+		if tgt and Camera then
+			local isPlr = typeof(tgt) == "Instance" and tgt:IsA("Player")
+			local char = isPlr and tgt.Character or tgt
+			local part = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+			if part then
+				local sp, onS = Camera:WorldToViewportPoint(part.Position)
+				if onS then
+					CrosshairCenter.Position = UDim2.new(0, sp.X, 0, sp.Y)
+					placed = true
+				end
+			end
+		end
+		if not placed then
+			CrosshairCenter.Position = UDim2.new(0.5, 0, 0.5, 0)
+		end
+	else
+		CrosshairCenter.Position = UDim2.new(0.5, 0, 0.5, 0)
+	end
+
+	-- 2. Animation Mode (7 modes)
+	local anim = CrosshairState.AnimMode or "None"
+	local t = os.clock()
+
+	if anim == "Spin" or anim == "Spin + Pulse" or CrosshairState.Style == "Dynamic Spin" then
+		CrosshairCenter.Rotation = (CrosshairCenter.Rotation + dt * 150) % 360
+	else
+		CrosshairCenter.Rotation = 0
+	end
+
+	if anim == "Rainbow" then
+		local rCol = Color3.fromHSV((t * 0.35) % 1, 0.85, 1)
+		for _, f in ipairs({ chTop, chBottom, chLeft, chRight, chDot }) do f.BackgroundColor3 = rCol end
+		chRingStroke.Color = rCol
+	end
+
+	local dynGap = CrosshairState.Gap
+	if anim == "Pulse Gap" or anim == "Spin + Pulse" then
+		dynGap = CrosshairState.Gap + math.sin(t * 5) * 4
+	elseif anim == "Heartbeat" then
+		local beat = math.pow(math.abs(math.sin(t * 3.5)), 4)
+		dynGap = CrosshairState.Gap + beat * 7
+	elseif anim == "Recoil Kick" then
+		CrosshairState._recoilOffset = math.max(0, CrosshairState._recoilOffset - dt * 28)
+		dynGap = CrosshairState.Gap + CrosshairState._recoilOffset
+	end
+
+	if anim == "Pulse Gap" or anim == "Spin + Pulse" or anim == "Heartbeat" or anim == "Recoil Kick" then
+		local sz, th = CrosshairState.Size, CrosshairState.Thickness
+		chTop.Position = UDim2.new(0, -th / 2, 0, -(dynGap + sz))
+		chBottom.Position = UDim2.new(0, -th / 2, 0, dynGap)
+		chLeft.Position = UDim2.new(0, -(dynGap + sz), 0, -th / 2)
+		chRight.Position = UDim2.new(0, dynGap, 0, -th / 2)
+		if chRing.Visible then
+			local d = (dynGap + sz * 0.6) * 2
+			chRing.Size = UDim2.new(0, d, 0, d)
+			chRing.Position = UDim2.new(0, -d / 2, 0, -d / 2)
+		end
 	end
 end)
 
@@ -5588,6 +6008,23 @@ CrosshairCard:CreateDropdown({
 	Default = "Neverlose",
 	Callback = function(opt)
 		CrosshairState.Style = opt
+		RefreshCrosshair()
+	end,
+})
+CrosshairCard:CreateDropdown({
+	Name = "Crosshair Position",
+	Options = { "Center", "Follow Mouse", "Follow Target" },
+	Default = "Center",
+	Callback = function(opt)
+		CrosshairState.PositionMode = opt
+	end,
+})
+CrosshairCard:CreateDropdown({
+	Name = "Crosshair Animation",
+	Options = { "None", "Spin", "Pulse Gap", "Rainbow", "Spin + Pulse", "Recoil Kick", "Heartbeat" },
+	Default = "None",
+	Callback = function(opt)
+		CrosshairState.AnimMode = opt
 		RefreshCrosshair()
 	end,
 })

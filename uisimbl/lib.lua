@@ -3217,19 +3217,34 @@ function MemoryUI:CreateWindow(config)
 				})
 				Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = Knob })
 
-				local function SetState(state: boolean)
+				local flashToken = 0
+				local flashGreen = Color3.fromRGB(115, 235, 130)
+
+				local function SetState(state: boolean, skipFlash: boolean?)
 					currentState = state
+					flashToken = flashToken + 1
+					local myToken = flashToken
+
 					local rowText = Row:FindFirstChildOfClass("TextLabel")
 					if rowText then
 						rowText.TextColor3 = currentState and Theme.TextBright or Theme.TextMuted
 					end
 
 					if currentState then
-						Tween(Pill, TweenInfo.new(0.2), { BackgroundColor3 = Theme.Accent })
-						Tween(PillStroke, TweenInfo.new(0.2), { Color = Theme.Accent })
+						local activeCol = (not skipFlash) and flashGreen or Theme.Accent
+						Tween(Pill, TweenInfo.new(0.2), { BackgroundColor3 = activeCol })
+						Tween(PillStroke, TweenInfo.new(0.2), { Color = activeCol })
 						Tween(Knob, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 							Position = UDim2.new(1, -15, 0.5, -6)
 						})
+						if not skipFlash then
+							task.delay(3, function()
+								if flashToken == myToken and currentState and Pill and Pill.Parent then
+									Tween(Pill, TweenInfo.new(0.35), { BackgroundColor3 = Theme.Accent })
+									Tween(PillStroke, TweenInfo.new(0.35), { Color = Theme.Accent })
+								end
+							end)
+						end
 					else
 						Tween(Pill, TweenInfo.new(0.2), { BackgroundColor3 = Color3.fromRGB(16, 17, 20) })
 						Tween(PillStroke, TweenInfo.new(0.2), { Color = Color3.fromRGB(24, 26, 32) })
