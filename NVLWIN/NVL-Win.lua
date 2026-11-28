@@ -76,10 +76,15 @@ pcall(function()
 end)
 MemoryAssets = MemoryAssets or { Icons = {} }
 
--- Load Library
+-- Load Library (GitHub first, local fallback)
 local MemoryUI = nil
 pcall(function()
-	if isfile and isfile("NVLWIN/lib.lua") then
+	local okHttp, rawLib = pcall(function()
+		return game:HttpGet("https://raw.githubusercontent.com/koli0463/NVL-Win.lua/main/NVLWIN/lib.lua")
+	end)
+	if okHttp and rawLib and #rawLib > 0 then
+		MemoryUI = loadstring(rawLib)()
+	elseif isfile and isfile("NVLWIN/lib.lua") then
 		MemoryUI = loadstring(readfile("NVLWIN/lib.lua"))()
 	elseif isfile and isfile("lib.lua") then
 		MemoryUI = loadstring(readfile("lib.lua"))()
@@ -87,11 +92,6 @@ pcall(function()
 		MemoryUI = loadstring(readfile("uisimbl/lib.lua"))()
 	elseif isfile and isfile("uisimbl/memory_library.lua") then
 		MemoryUI = loadstring(readfile("uisimbl/memory_library.lua"))()
-	else
-		local rawLib = game:HttpGet("https://raw.githubusercontent.com/koli0463/NVL-Win.lua/main/NVLWIN/lib.lua")
-		if rawLib and #rawLib > 0 then
-			MemoryUI = loadstring(rawLib)()
-		end
 	end
 end)
 
