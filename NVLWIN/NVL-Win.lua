@@ -2862,7 +2862,10 @@ local function ApplyCustomCharacter(userQuery)
 						end
 					end
 				end
-				if hum then pcall(function() hum:BuildRigFromAttachments() end) end
+				if hum then
+					pcall(function() hum:BuildRigFromAttachments() end)
+					if RecalculateHipHeight then pcall(RecalculateHipHeight, char) end
+				end
 			end
 
 			-- 4. Full Animation Pack (Locomotion Engine: idle, walk, run, jump, fall, climb, swim, pose)
@@ -3176,8 +3179,48 @@ local function SetBodyMaterial(matName, tintColor)
 	end
 end
 
-local SetSkinColor, ApplyBodyPreset
+local SetSkinColor, ApplyBodyPreset, RecalculateHipHeight
 do
+	RecalculateHipHeight = function(targetChar)
+		if not targetChar or not targetChar.Parent then return end
+		local hum = targetChar:FindFirstChildOfClass("Humanoid")
+		local hrp = targetChar:FindFirstChild("HumanoidRootPart")
+		if not hum or not hrp then return end
+		if targetChar:FindFirstChild("Torso") and not targetChar:FindFirstChild("UpperTorso") then
+			hum.HipHeight = 0
+			return
+		end
+		local lt = targetChar:FindFirstChild("LowerTorso")
+		local side = "Left"
+		local uLeg = targetChar:FindFirstChild("LeftUpperLeg")
+		local lLeg = targetChar:FindFirstChild("LeftLowerLeg")
+		local foot = targetChar:FindFirstChild("LeftFoot")
+		if not (uLeg and lLeg and foot) then
+			side = "Right"
+			uLeg = targetChar:FindFirstChild("RightUpperLeg")
+			lLeg = targetChar:FindFirstChild("RightLowerLeg")
+			foot = targetChar:FindFirstChild("RightFoot")
+		end
+		if not (lt and uLeg and lLeg and foot) then return end
+		local rHRP = hrp:FindFirstChild("RootRigAttachment")
+		local rLT = lt:FindFirstChild("RootRigAttachment")
+		local hLT = lt:FindFirstChild(side .. "HipRigAttachment")
+		local hUL = uLeg:FindFirstChild(side .. "HipRigAttachment")
+		local kUL = uLeg:FindFirstChild(side .. "KneeRigAttachment")
+		local kLL = lLeg:FindFirstChild(side .. "KneeRigAttachment")
+		local aLL = lLeg:FindFirstChild(side .. "AnkleRigAttachment")
+		local aF = foot:FindFirstChild(side .. "AnkleRigAttachment")
+		if rHRP and rLT and hLT and hUL and kUL and kLL and aLL and aF then
+			local hipH = (rHRP.Position.Y - rLT.Position.Y)
+				+ (rLT.Position.Y - hLT.Position.Y)
+				+ (hUL.Position.Y - kUL.Position.Y)
+				+ (kLL.Position.Y - aLL.Position.Y)
+				+ (aF.Position.Y + foot.Size.Y * 0.5)
+			if hipH > 0.2 then
+				hum.HipHeight = hipH
+			end
+		end
+	end
 	local BodyPresets = {
 		["Default"] = { BodyHeightScale = 1.0, BodyWidthScale = 1.0, BodyDepthScale = 1.0, HeadScale = 1.0, BodyProportionScale = 0, BodyTypeScale = 0 },
 		["Slim / Athletic"] = { BodyHeightScale = 1.05, BodyWidthScale = 0.82, BodyDepthScale = 0.82, HeadScale = 0.95, BodyProportionScale = 0.25, BodyTypeScale = 0.3 },
@@ -3223,6 +3266,7 @@ do
 			end
 			obj.Value = val
 		end
+		pcall(RecalculateHipHeight, char)
 	end
 end
 
