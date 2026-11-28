@@ -2847,7 +2847,7 @@ local function ApplyCustomCharacter(userQuery)
 				end
 			end
 
-			-- 3. Full Body Limbs (ApplyMesh + Geometry + RigAttachments from R15ArtistIntent / R15Fixed)
+			-- 3. Full Body Limbs (ApplyMesh + OriginalSize + Attachments + WrapTarget + BuildRigFromAttachments)
 			local limbCount = 0
 			local limbFolder = app:FindFirstChild("R15ArtistIntent") or app:FindFirstChild("R15Fixed")
 			if limbFolder then
@@ -2858,6 +2858,28 @@ local function ApplyCustomCharacter(userQuery)
 							pcall(function() charPart:ApplyMesh(part) end)
 							pcall(function() charPart.MeshId = part.MeshId end)
 							pcall(function() charPart.TextureID = part.TextureID or "" end)
+
+							local srcOrig = part:FindFirstChild("OriginalSize")
+							local baseSize = (srcOrig and srcOrig:IsA("Vector3Value") and srcOrig.Value) or part.Size
+							local dstOrig = charPart:FindFirstChild("OriginalSize") or Instance.new("Vector3Value", charPart)
+							dstOrig.Name = "OriginalSize"
+							dstOrig.Value = baseSize
+							pcall(function() charPart.Size = baseSize end)
+
+							for _, child in ipairs(part:GetChildren()) do
+								if child:IsA("Attachment") then
+									local dstAtt = charPart:FindFirstChild(child.Name)
+									if not dstAtt or not dstAtt:IsA("Attachment") then
+										dstAtt = Instance.new("Attachment", charPart)
+										dstAtt.Name = child.Name
+									end
+									dstAtt.CFrame = child.CFrame
+								elseif child:IsA("WrapTarget") then
+									local oldWt = charPart:FindFirstChildOfClass("WrapTarget")
+									if oldWt then pcall(function() oldWt:Destroy() end) end
+									pcall(function() child:Clone().Parent = charPart end)
+								end
+							end
 							limbCount = limbCount + 1
 						end
 					end
