@@ -35,8 +35,17 @@ local Assets = {}
 pcall(function()
 	if isfile and isfile("uisimbl/memory_assets.lua") then
 		Assets = loadstring(readfile("uisimbl/memory_assets.lua"))()
+	elseif isfile and isfile("NVLWIN/memory_assets.lua") then
+		Assets = loadstring(readfile("NVLWIN/memory_assets.lua"))()
 	elseif isfile and isfile("memory_assets.lua") then
 		Assets = loadstring(readfile("memory_assets.lua"))()
+	else
+		local okHttp, rawAssets = pcall(function()
+			return game:HttpGet("https://raw.githubusercontent.com/koli0463/NVL-Win.lua/main/NVLWIN/memory_assets.lua")
+		end)
+		if okHttp and rawAssets and #rawAssets > 0 then
+			Assets = loadstring(rawAssets)()
+		end
 	end
 end)
 Assets = Assets or {}
@@ -3265,13 +3274,8 @@ function MemoryUI:CreateWindow(config)
 				})
 				Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = Knob })
 
-				local flashToken = 0
-				local flashGreen = Color3.fromRGB(115, 235, 130)
-
 				local function SetState(state: boolean, skipFlash: boolean?)
 					currentState = state
-					flashToken = flashToken + 1
-					local myToken = flashToken
 
 					local rowText = Row:FindFirstChildOfClass("TextLabel")
 					if rowText then
@@ -3279,20 +3283,11 @@ function MemoryUI:CreateWindow(config)
 					end
 
 					if currentState then
-						local activeCol = (not skipFlash) and flashGreen or Theme.Accent
-						Tween(Pill, TweenInfo.new(0.2), { BackgroundColor3 = activeCol })
-						Tween(PillStroke, TweenInfo.new(0.2), { Color = activeCol })
+						Tween(Pill, TweenInfo.new(0.2), { BackgroundColor3 = Theme.Accent })
+						Tween(PillStroke, TweenInfo.new(0.2), { Color = Theme.Accent })
 						Tween(Knob, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 							Position = UDim2.new(1, -15, 0.5, -6)
 						})
-						if not skipFlash then
-							task.delay(0.5, function()
-								if flashToken == myToken and currentState and Pill and Pill.Parent then
-									Tween(Pill, TweenInfo.new(0.25), { BackgroundColor3 = Theme.Accent })
-									Tween(PillStroke, TweenInfo.new(0.25), { Color = Theme.Accent })
-								end
-							end)
-						end
 					else
 						Tween(Pill, TweenInfo.new(0.2), { BackgroundColor3 = Color3.fromRGB(16, 17, 20) })
 						Tween(PillStroke, TweenInfo.new(0.2), { Color = Color3.fromRGB(24, 26, 32) })
@@ -3824,7 +3819,7 @@ function MemoryUI:CreateWindow(config)
 				local ListBox = Create("Frame", {
 					Name = "ListBox",
 					Parent = ScreenGui,
-					Size = UDim2.new(0, Button.AbsoluteSize.X, 0, #options * 26 + 8),
+					Size = UDim2.new(0, Button.AbsoluteSize.X, 0, math.min(math.max(#options, 1), 6) * 26 + 8),
 					BackgroundColor3 = Color3.fromRGB(15, 16, 19),
 					BorderSizePixel = 0,
 					Active = true,
@@ -3834,24 +3829,52 @@ function MemoryUI:CreateWindow(config)
 				Create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = ListBox })
 				Create("UIStroke", { Parent = ListBox, Color = Color3.fromRGB(30, 32, 38), Thickness = 1 })
 
-				local ListLayout = Create("UIListLayout", {
+				local ListScroll = Create("ScrollingFrame", {
+					Name = "ListScroll",
 					Parent = ListBox,
+					Size = UDim2.new(1, 0, 1, 0),
+					Position = UDim2.new(0, 0, 0, 0),
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					ScrollBarThickness = 3,
+					ScrollBarImageColor3 = Theme.Accent,
+					CanvasSize = UDim2.new(0, 0, 0, 0),
+					AutomaticCanvasSize = Enum.AutomaticSize.Y,
+					ScrollingEnabled = true,
+					ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
+					ZIndex = 150,
+				})
+
+				local ListLayout = Create("UIListLayout", {
+					Parent = ListScroll,
 					SortOrder = Enum.SortOrder.LayoutOrder,
 					Padding = UDim.new(0, 2),
 				})
-				Create("UIPadding", { Parent = ListBox, PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) })
+				Create("UIPadding", { Parent = ListScroll, PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) })
 
 				local DropdownBackdrop = nil
+				local dropAnimToken = 0
+				ListBox.ClipsDescendants = true
+
 				local function CloseDropdown()
 					if not isOpen then return end
 					isOpen = false
-					ListBox.Visible = false
+					dropAnimToken = dropAnimToken + 1
+					local myToken = dropAnimToken
 					if DropdownBackdrop and DropdownBackdrop.Parent then
 						DropdownBackdrop:Destroy()
 						DropdownBackdrop = nil
 					end
 					Tween(Chevron, TweenInfo.new(0.2), { Rotation = 0 })
 					Tween(Stroke, TweenInfo.new(0.2), { Color = Color3.fromRGB(24, 26, 32) })
+					Tween(ListBox, TweenInfo.new(0.14, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+						Size = UDim2.new(0, Button.AbsoluteSize.X, 0, 0),
+					})
+					task.delay(0.14, function()
+						if dropAnimToken == myToken and not isOpen and ListBox and ListBox.Parent then
+							ListBox.Visible = false
+						end
+					end)
 					if MemoryUI.ActiveDropdown and MemoryUI.ActiveDropdown.Instance == ListBox then
 						MemoryUI.ActiveDropdown = nil
 					end
@@ -3860,9 +3883,14 @@ function MemoryUI:CreateWindow(config)
 				local function OpenDropdown()
 					MemoryUI:CloseActiveDropdown()
 					isOpen = true
-					ListBox.Size = UDim2.new(0, Button.AbsoluteSize.X, 0, #options * 26 + 8)
+					dropAnimToken = dropAnimToken + 1
+					local targetH = math.min(math.max(#options, 1), 6) * 26 + 8
+					ListBox.Size = UDim2.new(0, Button.AbsoluteSize.X, 0, 0)
 					ListBox.Position = UDim2.new(0, Button.AbsolutePosition.X, 0, Button.AbsolutePosition.Y + Button.AbsoluteSize.Y + 4)
 					ListBox.Visible = true
+					Tween(ListBox, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+						Size = UDim2.new(0, Button.AbsoluteSize.X, 0, targetH),
+					})
 
 					-- Full-screen blocker to prevent click pass-through to background sliders/cards
 					if not DropdownBackdrop or not DropdownBackdrop.Parent then
@@ -3892,13 +3920,13 @@ function MemoryUI:CreateWindow(config)
 				end
 
 				local function Populate()
-					for _, ch in ipairs(ListBox:GetChildren()) do
+					for _, ch in ipairs(ListScroll:GetChildren()) do
 						if ch:IsA("TextButton") then ch:Destroy() end
 					end
 					for _, opt in ipairs(options) do
 						local optBtn = Create("TextButton", {
-							Parent = ListBox,
-							Size = UDim2.new(1, -8, 0, 24),
+							Parent = ListScroll,
+							Size = UDim2.new(1, -12, 0, 24),
 							Position = UDim2.new(0, 4, 0, 0),
 							BackgroundColor3 = (opt == selected) and Color3.fromRGB(24, 26, 32) or Color3.fromRGB(15, 16, 19),
 							BorderSizePixel = 0,
@@ -4022,6 +4050,9 @@ function MemoryUI:CreateWindow(config)
 
 				Input.Focused:Connect(function()
 					Tween(Stroke, TweenInfo.new(0.2), { Color = Theme.Accent })
+				end)
+				Input:GetPropertyChangedSignal("Text"):Connect(function()
+					pcall(callback, Input.Text)
 				end)
 				Input.FocusLost:Connect(function()
 					Tween(Stroke, TweenInfo.new(0.2), { Color = Color3.fromRGB(24, 26, 32) })

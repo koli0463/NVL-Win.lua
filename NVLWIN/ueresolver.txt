@@ -1,0 +1,136 @@
+-- Unnamed Enhancements
+
+local L_12327 = 'Players'
+local L_12328 = 'HumanoidRootPart'
+local L_12329 = tick
+local L_12330 = math.abs
+local L_12331 = Vector3.new
+local L_12332 = table.insert
+local L_12333 = table.remove
+local L_12334 = game:GetService(L_12327)
+local L_12335 = {
+    positionstr = {},
+    rnpatterns = nil,
+    lrefresh = L_12329()
+}
+local L_12336 = function(L_12337, L_12338)
+    local L_12339 = L_12329()
+    local L_12340 = L_12334.LocalPlayer
+    if L_12339 - L_12335.lrefresh >= getgenv().refreshtime then
+        L_12335.positionstr = {}
+        L_12335.rnpatterns = nil
+        L_12335.lrefresh = L_12339
+    end
+    local L_12341 = getgenv().forgiveness
+    local L_12342 = 4
+    local L_12343 = getgenv().distpenalty
+    local L_12344 = L_12330(L_12338.X) + L_12330(L_12338.Z)
+    if L_12344 < 8955 then
+        L_12341 = L_12341 + getgenv().voidbonus
+    end
+    local L_12345 = L_12340.Character
+    if L_12345 and L_12345:FindFirstChild(L_12328) then
+        local L_12346 = (L_12338 - L_12345[L_12328].Position).Magnitude
+        local L_12347 = (L_12346 / 100) * L_12343
+        L_12341 = math.clamp(L_12341 - L_12347, 1, 100)
+    end
+    L_12332(L_12335.positionstr, {
+        pos = L_12338,
+        time = L_12339,
+    })
+    if #L_12335.positionstr > 500 then
+        L_12333(L_12335.positionstr, 1)
+    end
+    local L_12348 = L_12335.positionstr
+    if #L_12348 < 10 then return L_12338 end
+    local L_12349 = {}
+    for L_12350 = 1, #L_12348 do
+        local L_12351 = L_12348[L_12350].pos
+        local L_12352 = 0
+        local L_12353 = L_12331(0, 0, 0)
+        for L_12354 = 1, #L_12348 do
+            local L_12355 = L_12348[L_12354].pos
+            if (L_12351 - L_12355).Magnitude <= L_12341 then
+                L_12352 = L_12352 + 1
+                L_12353 = L_12353 + L_12355
+            end
+        end
+        if L_12352 >= L_12342 then
+            L_12332(L_12349, {
+                pos = L_12353 / L_12352,
+                count = L_12352
+            })
+        end
+    end
+    local L_12356 = nil
+    for L_12357, L_12358 in ipairs(L_12349) do
+        if not L_12356 or L_12358.count > L_12356.count then
+            L_12356 = L_12358
+        end
+    end
+    if L_12356 then
+        L_12335.rnpatterns = L_12356.pos
+        return L_12356.pos
+    end
+    
+    return L_12338
+end
+local L_12359 = function(L_12360)
+    if not L_12360 or not L_12360.Character then return nil end
+    local L_12361 = L_12360.Character:FindFirstChild(L_12328)
+    if not L_12361 then return nil end
+    return L_12336(L_12361, L_12361.Position)
+end
+L_12921:AddToggle('', {
+    Text = 'enabled',
+    Default = false,
+    Callback = function(L_12922)
+        getgenv().enabled = L_12922
+    end
+})
+L_12921:AddSlider('', {
+    Text = 'refresh time',
+    Default = 3,
+    Min = 0,
+    Max = 10,
+    Suffix = 's',
+    Rounding = 1,
+    Compact = true,
+    Callback = function(L_12923)
+        getgenv().refreshtime = L_12923
+    end
+})
+L_12921:AddSlider('', {
+    Text = 'forgiveness',
+    Default = 14.4,
+    Min = 0,
+    Max = 20,
+    Rounding = 1,
+    Compact = true,
+    Callback = function(L_12924)
+        getgenv().forgiveness = L_12924
+    end
+})
+L_12921:AddSlider('', {
+    Text = 'out of void bonus',
+    Default = 5,
+    Min = 0,
+    Max = 12,
+    Rounding = 1,
+    Compact = true,
+    Callback = function(L_12925)
+        getgenv().voidbonus = L_12925
+    end
+})
+L_12921:AddSlider('', {
+    Text = 'distance based penalty',
+    Default = 2,
+    Min = 0,
+    Max = 5,
+    Suffix = 'x',
+    Rounding = 1,
+    Compact = true,
+    Callback = function(L_12926)
+        getgenv().distpenalty = L_12926
+    end
+})

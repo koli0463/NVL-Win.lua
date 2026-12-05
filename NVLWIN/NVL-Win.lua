@@ -70,21 +70,25 @@ local MemoryAssets = nil
 pcall(function()
 	if isfile and isfile("uisimbl/memory_assets.lua") then
 		MemoryAssets = loadstring(readfile("uisimbl/memory_assets.lua"))()
+	elseif isfile and isfile("NVLWIN/memory_assets.lua") then
+		MemoryAssets = loadstring(readfile("NVLWIN/memory_assets.lua"))()
 	elseif isfile and isfile("memory_assets.lua") then
 		MemoryAssets = loadstring(readfile("memory_assets.lua"))()
+	else
+		local okHttp, rawAssets = pcall(function()
+			return game:HttpGet("https://raw.githubusercontent.com/koli0463/NVL-Win.lua/main/NVLWIN/memory_assets.lua")
+		end)
+		if okHttp and rawAssets and #rawAssets > 0 then
+			MemoryAssets = loadstring(rawAssets)()
+		end
 	end
 end)
 MemoryAssets = MemoryAssets or { Icons = {} }
 
--- Load Library (GitHub first, local fallback)
+-- Load Library (Local updated lib.lua first, GitHub fallback)
 local MemoryUI = nil
 pcall(function()
-	local okHttp, rawLib = pcall(function()
-		return game:HttpGet("https://raw.githubusercontent.com/koli0463/NVL-Win.lua/main/NVLWIN/lib.lua")
-	end)
-	if okHttp and rawLib and #rawLib > 0 then
-		MemoryUI = loadstring(rawLib)()
-	elseif isfile and isfile("NVLWIN/lib.lua") then
+	if isfile and isfile("NVLWIN/lib.lua") then
 		MemoryUI = loadstring(readfile("NVLWIN/lib.lua"))()
 	elseif isfile and isfile("lib.lua") then
 		MemoryUI = loadstring(readfile("lib.lua"))()
@@ -92,6 +96,13 @@ pcall(function()
 		MemoryUI = loadstring(readfile("uisimbl/lib.lua"))()
 	elseif isfile and isfile("uisimbl/memory_library.lua") then
 		MemoryUI = loadstring(readfile("uisimbl/memory_library.lua"))()
+	else
+		local okHttp, rawLib = pcall(function()
+			return game:HttpGet("https://raw.githubusercontent.com/koli0463/NVL-Win.lua/main/NVLWIN/lib.lua")
+		end)
+		if okHttp and rawLib and #rawLib > 0 then
+			MemoryUI = loadstring(rawLib)()
+		end
 	end
 end)
 
@@ -2523,937 +2534,6 @@ NVL_Connect(RunService.Heartbeat, function()
 	end
 end)
 
--- ========================================================================
--- Dynamic Character Morph & Avatar Studio Engine (100% Original Standalone Method)
--- ========================================================================
-local get_obj = getobjects or (game and function(url) return game:GetObjects(url) end)
-local OriginalAvatarState = nil
-local CurrentTargetServerPlayer = ""
-local UniversalOutfitQuery = ""
-
--- Dynamic Server Players Ingestion
-local function GetServerPlayerNames()
-	local names = {}
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= lp then
-			table.insert(names, p.Name)
-		end
-	end
-	if #names == 0 then table.insert(names, "No other players") end
-	return names
-end
-
-local function SnapshotOriginalAvatar()
-	if OriginalAvatarState or not lp.Character then return end
-	local char = lp.Character
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local bc = char:FindFirstChildOfClass("BodyColors")
-	local shirt = char:FindFirstChildOfClass("Shirt")
-	local pants = char:FindFirstChildOfClass("Pants")
-	local head = char:FindFirstChild("Head")
-	local face = head and head:FindFirstChild("face")
-	local animateScript = char:FindFirstChild("Animate")
-
-	local origAccs = {}
-	for _, acc in ipairs(char:GetChildren()) do
-		if acc:IsA("Accessory") then
-			table.insert(origAccs, acc:Clone())
-		end
-	end
-
-	-- Snapshot Scales
-	local origScales = {}
-	if hum then
-		for _, sName in ipairs({"BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale", "BodyTypeScale", "BodyProportionScale"}) do
-			local sv = hum:FindFirstChild(sName)
-			if sv and sv:IsA("NumberValue") then
-				origScales[sName] = sv.Value
-			end
-		end
-	end
-
-	-- Snapshot Animations
-	local origAnims = {}
-	if animateScript then
-		for _, slot in ipairs(animateScript:GetChildren()) do
-			if slot:IsA("StringValue") or slot:IsA("Folder") then
-				local list = {}
-				for _, anim in ipairs(slot:GetChildren()) do
-					if anim:IsA("Animation") and anim.AnimationId ~= "" then
-						list[anim.Name] = anim.AnimationId
-					end
-				end
-				origAnims[slot.Name] = list
-			end
-		end
-	end
-
-	-- Snapshot Limbs
-	local origLimbs = {}
-	for _, p in ipairs(char:GetChildren()) do
-		if p:IsA("MeshPart") then
-			local attMap = {}
-			for _, att in ipairs(p:GetChildren()) do
-				if att:IsA("Attachment") then
-					attMap[att.Name] = att.CFrame
-				end
-			end
-			origLimbs[p.Name] = {
-				MeshId = p.MeshId,
-				TextureID = p.TextureID,
-				Size = p.Size,
-				Transparency = p.Transparency,
-				Attachments = attMap,
-				MeshClone = p:Clone(),
-			}
-		end
-	end
-
-	OriginalAvatarState = {
-		HeadColor = bc and bc.HeadColor3,
-		TorsoColor = bc and bc.TorsoColor3,
-		LeftArmColor = bc and bc.LeftArmColor3,
-		RightArmColor = bc and bc.RightArmColor3,
-		LeftLegColor = bc and bc.LeftLegColor3,
-		RightLegColor = bc and bc.RightLegColor3,
-		Shirt = shirt and shirt.ShirtTemplate or "",
-		Pants = pants and pants.PantsTemplate or "",
-		FaceTexture = face and face.Texture or "rbxasset://textures/face.png",
-		Accessories = origAccs,
-		Scales = origScales,
-		Animations = origAnims,
-		Limbs = origLimbs,
-		HeadMeshId = head and head:IsA("MeshPart") and head.MeshId or (head and head:FindFirstChildOfClass("SpecialMesh") and head:FindFirstChildOfClass("SpecialMesh").MeshId),
-		HeadTextureId = head and head:IsA("MeshPart") and head.TextureID or (head and head:FindFirstChildOfClass("SpecialMesh") and head:FindFirstChildOfClass("SpecialMesh").TextureId),
-	}
-end
-
--- Universal Rig-Agnostic Welder (Layered Clothing / WrapLayer Safe - Zero Stretching)
-local function SafeWeldAccessory(acc, targetChar)
-	local handle = acc:FindFirstChild("Handle")
-	if not handle then return false end
-	handle.CanCollide = false
-	handle.Massless = true
-	handle.CastShadow = false
-	handle.Anchored = false
-
-	local hum = targetChar:FindFirstChildOfClass("Humanoid")
-	local wrapLayer = handle:FindFirstChildOfClass("WrapLayer") or acc:FindFirstChildWhichIsA("WrapLayer", true)
-
-	-- Layered Clothing (Sweaters, Long Sleeves, Jackets): MUST use Humanoid:AddAccessory to prevent cage stretching!
-	if wrapLayer and hum then
-		wrapLayer.Enabled = true
-		for _, w in ipairs(handle:GetChildren()) do
-			if w:IsA("Weld") or w:IsA("WeldConstraint") then
-				pcall(function() w:Destroy() end)
-			end
-		end
-		local addedOk = pcall(function()
-			hum:AddAccessory(acc)
-		end)
-		if addedOk and acc.Parent == targetChar then
-			return true
-		end
-	end
-
-	-- Standard Rigid Accessory / Hat / Hair
-	if hum then
-		local addedOk = pcall(function()
-			hum:AddAccessory(acc)
-		end)
-		if addedOk and acc.Parent == targetChar then
-			return true
-		end
-	end
-
-	local accAtt = handle:FindFirstChildOfClass("Attachment")
-	if accAtt then
-		for _, part in ipairs(targetChar:GetChildren()) do
-			if part:IsA("BasePart") then
-				local charAtt = part:FindFirstChild(accAtt.Name)
-				if charAtt then
-					for _, w in ipairs(handle:GetChildren()) do
-						if w:IsA("Weld") or w:IsA("WeldConstraint") then
-							pcall(function() w:Destroy() end)
-						end
-					end
-					local weld = Instance.new("Weld")
-					weld.Name = "AccessoryWeld"
-					weld.Part0 = handle
-					weld.Part1 = part
-					weld.C0 = accAtt.CFrame
-					weld.C1 = charAtt.CFrame
-					weld.Parent = handle
-					acc.Parent = targetChar
-					return true
-				end
-			end
-		end
-	end
-	local head = targetChar:FindFirstChild("Head")
-	if head then
-		for _, w in ipairs(handle:GetChildren()) do
-			if w:IsA("Weld") or w:IsA("WeldConstraint") then
-				pcall(function() w:Destroy() end)
-			end
-		end
-		local weld = Instance.new("Weld")
-		weld.Name = "AccessoryWeld"
-		weld.Part0 = handle
-		weld.Part1 = head
-		weld.C0 = CFrame.new(0, 0.5, 0)
-		weld.Parent = handle
-		acc.Parent = targetChar
-		return true
-	end
-	return false
-end
-
--- METHOD 1: Clone from Live Server Player (0 network wait, 100% offline, pure local memory copy)
-local function CopyOutfitFromPlayer(targetPlayerName)
-	local char = lp.Character
-	if not char or not char.Parent then return end
-	local targetPlayer = Players:FindFirstChild(targetPlayerName)
-	local targetChar = targetPlayer and targetPlayer.Character
-	if not targetChar then
-		warn("[NVL-Win] Target character not found for:", tostring(targetPlayerName))
-		return
-	end
-
-	SnapshotOriginalAvatar()
-
-	-- 1. Clear existing local accessories
-	for _, item in ipairs(char:GetChildren()) do
-		if item:IsA("Accessory") then
-			pcall(function() item:Destroy() end)
-		end
-	end
-
-	-- 2. Clone clothes
-	local targetShirt = targetChar:FindFirstChildOfClass("Shirt")
-	local targetPants = targetChar:FindFirstChildOfClass("Pants")
-	local myShirt = char:FindFirstChildOfClass("Shirt") or Instance.new("Shirt", char)
-	local myPants = char:FindFirstChildOfClass("Pants") or Instance.new("Pants", char)
-
-	if targetShirt then
-		myShirt.ShirtTemplate = targetShirt.ShirtTemplate
-	else
-		pcall(function() myShirt:Destroy() end)
-	end
-
-	if targetPants then
-		myPants.PantsTemplate = targetPants.PantsTemplate
-	else
-		pcall(function() myPants:Destroy() end)
-	end
-
-	-- 3. Copy body colors
-	local targetBc = targetChar:FindFirstChildOfClass("BodyColors")
-	if targetBc then
-		local myBc = char:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors", char)
-		myBc.HeadColor3 = targetBc.HeadColor3
-		myBc.TorsoColor3 = targetBc.TorsoColor3
-		myBc.LeftArmColor3 = targetBc.LeftArmColor3
-		myBc.RightArmColor3 = targetBc.RightArmColor3
-		myBc.LeftLegColor3 = targetBc.LeftLegColor3
-		myBc.RightLegColor3 = targetBc.RightLegColor3
-		for _, p in ipairs(char:GetChildren()) do
-			if p:IsA("BasePart") then
-				local tp = targetChar:FindFirstChild(p.Name)
-				if tp and tp:IsA("BasePart") then
-					p.Color = tp.Color
-				end
-			end
-		end
-	end
-
-	-- 4. Clone accessories directly from target model
-	for _, item in ipairs(targetChar:GetChildren()) do
-		if item:IsA("Accessory") then
-			local clonedAcc = item:Clone()
-			SafeWeldAccessory(clonedAcc, char)
-		end
-	end
-
-	print(string.format("[NVL-Win] Cloned outfit from server player: %s", targetPlayerName))
-end
-
-local BodySystemState = {
-	AutoReapply = false,
-	LastUserQuery = nil,
-	BodyPreset = "Default",
-	Material = "SmoothPlastic",
-	SkinColor = nil,
-	Headless = false,
-	Korblox = false,
-}
-
--- METHOD 2: Full Body & Animation Avatar Engine (Reverse-Engineered 7D Pipeline)
-local function ApplyCustomCharacter(userQuery)
-	if not userQuery or userQuery == "" then return false end
-	BodySystemState.LastUserQuery = userQuery
-	local char = lp.Character
-	if not char or not char.Parent then return false end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local animator = hum and hum:FindFirstChildOfClass("Animator")
-	local animateScript = char:FindFirstChild("Animate")
-
-	task.spawn(function()
-		local numId = tonumber(userQuery)
-		if not numId then
-			local nameOk, resolvedId = pcall(function()
-				return Players:GetUserIdFromNameAsync(userQuery)
-			end)
-			if nameOk and resolvedId then
-				numId = resolvedId
-			else
-				warn("[NVL-Win] Could not resolve username:", userQuery)
-				pcall(function()
-					Window:SendNotification({
-						Title = "Custom Character",
-						Description = "Could not resolve username: " .. tostring(userQuery),
-						Duration = 3,
-					})
-				end)
-				return false
-			end
-		end
-
-		SnapshotOriginalAvatar()
-
-		local okApp, app = pcall(function()
-			return Players:GetCharacterAppearanceAsync(numId)
-		end)
-
-		if okApp and app then
-			-- 1. Wipe current accessories
-			for _, item in ipairs(char:GetChildren()) do
-				if item:IsA("Accessory") then
-					pcall(function() item:Destroy() end)
-				end
-			end
-
-			-- 2. Full Body Scales (Height, Width, Depth, Head, Proportion, BodyType)
-			local scaleCount = 0
-			if hum then
-				for _, child in ipairs(app:GetChildren()) do
-					if child:IsA("NumberValue") then
-						local targetVal = hum:FindFirstChild(child.Name)
-						if targetVal and targetVal:IsA("NumberValue") then
-							targetVal.Value = child.Value
-							scaleCount = scaleCount + 1
-						end
-					end
-				end
-			end
-
-			-- 3. Full Body Limbs (ApplyMesh + OriginalSize + Attachments + WrapTarget + BuildRigFromAttachments)
-			local limbCount = 0
-			local limbFolder = app:FindFirstChild("R15ArtistIntent") or app:FindFirstChild("R15Fixed")
-			if limbFolder then
-				for _, part in ipairs(limbFolder:GetChildren()) do
-					if part:IsA("MeshPart") then
-						local charPart = char:FindFirstChild(part.Name)
-						if charPart and charPart:IsA("MeshPart") then
-							pcall(function() charPart:ApplyMesh(part) end)
-							pcall(function() charPart.MeshId = part.MeshId end)
-							pcall(function() charPart.TextureID = part.TextureID or "" end)
-
-							local srcOrig = part:FindFirstChild("OriginalSize")
-							local baseSize = (srcOrig and srcOrig:IsA("Vector3Value") and srcOrig.Value) or part.Size
-							local dstOrig = charPart:FindFirstChild("OriginalSize") or Instance.new("Vector3Value", charPart)
-							dstOrig.Name = "OriginalSize"
-							dstOrig.Value = baseSize
-							pcall(function() charPart.Size = baseSize end)
-
-							for _, child in ipairs(part:GetChildren()) do
-								if child:IsA("Attachment") then
-									local dstAtt = charPart:FindFirstChild(child.Name)
-									if not dstAtt or not dstAtt:IsA("Attachment") then
-										dstAtt = Instance.new("Attachment", charPart)
-										dstAtt.Name = child.Name
-									end
-									dstAtt.CFrame = child.CFrame
-								elseif child:IsA("WrapTarget") then
-									local oldWt = charPart:FindFirstChildOfClass("WrapTarget")
-									if oldWt then pcall(function() oldWt:Destroy() end) end
-									pcall(function() child:Clone().Parent = charPart end)
-								end
-							end
-							limbCount = limbCount + 1
-						end
-					end
-				end
-				if hum then
-					pcall(function() hum:BuildRigFromAttachments() end)
-					if RecalculateHipHeight then pcall(RecalculateHipHeight, char) end
-				end
-			end
-
-			-- 4. Full Animation Pack (Locomotion Engine: idle, walk, run, jump, fall, climb, swim, pose)
-			local animCount = 0
-			if animateScript then
-				for _, folder in ipairs(app:GetChildren()) do
-					if folder.Name == "R15Anim" then
-						for _, slot in ipairs(folder:GetChildren()) do
-							local charSlot = animateScript:FindFirstChild(slot.Name)
-							if charSlot then
-								for _, anim in ipairs(slot:GetChildren()) do
-									if anim:IsA("Animation") and anim.AnimationId ~= "" then
-										local charAnim = charSlot:FindFirstChild(anim.Name)
-										if charAnim and charAnim:IsA("Animation") then
-											charAnim.AnimationId = anim.AnimationId
-											animCount = animCount + 1
-										else
-											local newAnim = Instance.new("Animation")
-											newAnim.Name = anim.Name
-											newAnim.AnimationId = anim.AnimationId
-											newAnim.Parent = charSlot
-											animCount = animCount + 1
-										end
-									end
-								end
-							end
-						end
-					end
-				end
-
-				-- Reload animator tracks so new animations play immediately
-				if animator then
-					for _, trk in ipairs(animator:GetPlayingAnimationTracks()) do
-						pcall(function() trk:Stop(0.1) end)
-					end
-				end
-			end
-
-			-- 5. Body Colors & Limbs Tinting
-			local srcBc = app:FindFirstChildOfClass("BodyColors")
-			if srcBc then
-				local dstBc = char:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors", char)
-				dstBc.HeadColor3 = srcBc.HeadColor3
-				dstBc.TorsoColor3 = srcBc.TorsoColor3
-				dstBc.LeftArmColor3 = srcBc.LeftArmColor3
-				dstBc.RightArmColor3 = srcBc.RightArmColor3
-				dstBc.LeftLegColor3 = srcBc.LeftLegColor3
-				dstBc.RightLegColor3 = srcBc.RightLegColor3
-				for _, p in ipairs(char:GetChildren()) do
-					if p:IsA("BasePart") then
-						if p.Name:find("Head") then p.Color = dstBc.HeadColor3
-						elseif p.Name:find("Torso") then p.Color = dstBc.TorsoColor3
-						elseif p.Name:find("Arm") or p.Name:find("Hand") then
-							p.Color = p.Name:find("Left") and dstBc.LeftArmColor3 or dstBc.RightArmColor3
-						elseif p.Name:find("Leg") or p.Name:find("Foot") then
-							p.Color = p.Name:find("Left") and dstBc.LeftLegColor3 or dstBc.RightLegColor3
-						end
-					end
-				end
-			end
-
-			-- 6. Clothes
-			local s = app:FindFirstChildOfClass("Shirt")
-			if s then
-				local curS = char:FindFirstChildOfClass("Shirt") or Instance.new("Shirt", char)
-				curS.ShirtTemplate = s.ShirtTemplate
-			end
-			local p = app:FindFirstChildOfClass("Pants")
-			if p then
-				local curP = char:FindFirstChildOfClass("Pants") or Instance.new("Pants", char)
-				curP.PantsTemplate = p.PantsTemplate
-			end
-
-			-- 7. Face Decal
-			local head = char:FindFirstChild("Head")
-			if head then
-				local appHead = app:FindFirstChild("Head")
-				local srcFace = (appHead and appHead:FindFirstChild("face")) or app:FindFirstChild("face")
-				if srcFace and srcFace:IsA("Decal") then
-					local curFace = head:FindFirstChild("face") or Instance.new("Decal", head)
-					curFace.Name = "face"
-					curFace.Texture = srcFace.Texture
-				end
-			end
-
-			-- 8. Accessories
-			local accCount = 0
-			for _, item in ipairs(app:GetChildren()) do
-				if item:IsA("Accessory") then
-					local clone = item:Clone()
-					if SafeWeldAccessory(clone, char) then
-						accCount = accCount + 1
-					end
-				end
-			end
-
-			app:Destroy()
-			print(string.format("[NVL-Win] Applied Full Avatar for %s: %d accs, %d limbs, %d anims, %d scales!", tostring(userQuery), accCount, limbCount, animCount, scaleCount))
-			pcall(function()
-				Window:SendNotification({
-					Title = "Custom Character",
-					Description = string.format("Applied full avatar %s (%d accs, %d anims)", tostring(numId), accCount, animCount),
-					Duration = 3,
-				})
-			end)
-			return true
-		else
-			-- Fallback: HumanoidDescription for asset IDs
-			warn("[NVL-Win] GetCharacterAppearanceAsync failed, falling back to HumanoidDescription for ID:", numId)
-			local success, desc = pcall(function()
-				return Players:GetHumanoidDescriptionFromUserId(numId)
-			end)
-			if success and desc then
-				for _, item in ipairs(char:GetChildren()) do
-					if item:IsA("Accessory") then pcall(function() item:Destroy() end) end
-				end
-				if desc.Shirt and desc.Shirt > 0 then
-					local curS = char:FindFirstChildOfClass("Shirt") or Instance.new("Shirt", char)
-					curS.ShirtTemplate = "rbxassetid://" .. desc.Shirt
-				end
-				if desc.Pants and desc.Pants > 0 then
-					local curP = char:FindFirstChildOfClass("Pants") or Instance.new("Pants", char)
-					curP.PantsTemplate = "rbxassetid://" .. desc.Pants
-				end
-				local accList = {}
-				pcall(function() accList = desc:GetAccessories(true) end)
-				for _, a in ipairs(accList) do
-					if a.AssetId and a.AssetId > 0 and get_obj then
-						task.spawn(function()
-							local okRes, res = pcall(function() return get_obj("rbxassetid://" .. a.AssetId) end)
-							if okRes and res and res[1] and res[1]:IsA("Accessory") then
-								SafeWeldAccessory(res[1], char)
-							end
-						end)
-					end
-				end
-				pcall(function()
-					Window:SendNotification({
-						Title = "Custom Character",
-						Description = string.format("Applied character outfit: %s", tostring(numId)),
-						Duration = 3,
-					})
-				end)
-				return true
-			end
-		end
-		return false
-	end)
-end
-local DecompileCatalogUser = ApplyCustomCharacter
-getgenv().ApplyCustomCharacter = ApplyCustomCharacter
-getgenv().ApplyCatalogItem = ApplyCatalogItem
-
--- METHOD 2.5: Load Individual Catalog Asset Item (Hat, Hair, Wings, Dominus, Clothes)
-local function ApplyCatalogItem(assetQuery)
-	if not assetQuery or assetQuery == "" then return false end
-	local char = lp.Character
-	if not char or not char.Parent then return false end
-
-	local assetId = tonumber(string.match(tostring(assetQuery), "%d+"))
-	if not assetId then
-		warn("[NVL-Win] Invalid Catalog Asset ID:", assetQuery)
-		pcall(function()
-			Window:SendNotification({
-				Title = "Custom Character",
-				Description = "Invalid Asset ID: " .. tostring(assetQuery),
-				Duration = 3,
-			})
-		end)
-		return false
-	end
-
-	SnapshotOriginalAvatar()
-
-	task.spawn(function()
-		local ok, objs = pcall(function()
-			return game:GetObjects("rbxassetid://" .. assetId)
-		end)
-
-		if ok and objs and #objs > 0 then
-			local equippedCount = 0
-			for _, item in ipairs(objs) do
-				if item:IsA("Accessory") then
-					if SafeWeldAccessory(item, char) then
-						equippedCount = equippedCount + 1
-					end
-				elseif item:IsA("Shirt") then
-					local curS = char:FindFirstChildOfClass("Shirt") or Instance.new("Shirt", char)
-					curS.ShirtTemplate = item.ShirtTemplate
-					equippedCount = equippedCount + 1
-				elseif item:IsA("Pants") then
-					local curP = char:FindFirstChildOfClass("Pants") or Instance.new("Pants", char)
-					curP.PantsTemplate = item.PantsTemplate
-					equippedCount = equippedCount + 1
-				elseif item:IsA("Decal") then
-					local head = char:FindFirstChild("Head")
-					if head then
-						local curFace = head:FindFirstChild("face") or Instance.new("Decal", head)
-						curFace.Name = "face"
-						curFace.Texture = item.Texture
-						equippedCount = equippedCount + 1
-					end
-				elseif item:IsA("Model") or item:IsA("Folder") then
-					for _, sub in ipairs(item:GetDescendants()) do
-						if sub:IsA("Accessory") then
-							if SafeWeldAccessory(sub, char) then
-								equippedCount = equippedCount + 1
-							end
-						end
-					end
-				end
-			end
-			pcall(function()
-				Window:SendNotification({
-					Title = "Custom Character",
-					Description = string.format("Equipped item: %d (%d items)", assetId, equippedCount),
-					Duration = 3,
-				})
-			end)
-			print(string.format("[NVL-Win] Equipped Catalog Asset ID %d successfully!", assetId))
-		else
-			warn("[NVL-Win] Failed to load Catalog Asset ID:", assetId)
-			pcall(function()
-				Window:SendNotification({
-					Title = "Custom Character",
-					Description = "Failed to load item: " .. tostring(assetId),
-					Duration = 3,
-				})
-			end)
-		end
-	end)
-end
-local DecompileCatalogAsset = ApplyCatalogItem
-
--- METHOD 3: Headless Mode (Reversible, 0 camera break)
-local function SetHeadless(enabled)
-	local char = lp.Character
-	local head = char and char:FindFirstChild("Head")
-	if not head then return end
-	head.Transparency = enabled and 1 or 0
-	local face = head:FindFirstChild("face")
-	if face then face.Transparency = enabled and 1 or 0 end
-end
-
--- METHOD 4: Korblox Right Leg (Clean mesh injection, 0 physics glitch)
-local KorbloxOriginalMeshes = {}
-local function SetKorbloxLeg(enabled)
-	local char = lp.Character
-	if not char then return end
-
-	local rUpper = char:FindFirstChild("RightUpperLeg")
-	local rLower = char:FindFirstChild("RightLowerLeg")
-	local rFoot = char:FindFirstChild("RightFoot")
-	if rUpper or rLower or rFoot then
-		-- R15 Rig
-		if enabled then
-			if rUpper and rUpper:IsA("MeshPart") then
-				KorbloxOriginalMeshes["RightUpperLeg"] = rUpper.MeshId
-				rUpper.MeshId = "rbxassetid://902942093"
-			end
-			if rLower and rLower:IsA("MeshPart") then
-				KorbloxOriginalMeshes["RightLowerLeg"] = rLower.MeshId
-				rLower.MeshId = "rbxassetid://902942096"
-			end
-			if rFoot and rFoot:IsA("MeshPart") then
-				KorbloxOriginalMeshes["RightFoot"] = rFoot.MeshId
-				rFoot.MeshId = "rbxassetid://902942098"
-			end
-		else
-			if rUpper and rUpper:IsA("MeshPart") and KorbloxOriginalMeshes["RightUpperLeg"] then
-				rUpper.MeshId = KorbloxOriginalMeshes["RightUpperLeg"]
-			end
-			if rLower and rLower:IsA("MeshPart") and KorbloxOriginalMeshes["RightLowerLeg"] then
-				rLower.MeshId = KorbloxOriginalMeshes["RightLowerLeg"]
-			end
-			if rFoot and rFoot:IsA("MeshPart") and KorbloxOriginalMeshes["RightFoot"] then
-				rFoot.MeshId = KorbloxOriginalMeshes["RightFoot"]
-			end
-		end
-	else
-		-- R6 Rig
-		local rLeg = char:FindFirstChild("Right Leg")
-		if rLeg then
-			local existingMesh = rLeg:FindFirstChildOfClass("CharacterMesh")
-			if enabled then
-				if not existingMesh then
-					local cm = Instance.new("CharacterMesh", char)
-					cm.Name = "NVL_KorbloxMesh"
-					cm.BodyPart = Enum.BodyPart.RightLeg
-					cm.MeshId = 902942093
-				end
-			else
-				local km = char:FindFirstChild("NVL_KorbloxMesh")
-				if km then km:Destroy() end
-			end
-		end
-	end
-end
-
--- METHOD 5: Body Material Modifier
-local function SetBodyMaterial(matName, tintColor)
-	BodySystemState.Material = matName or "SmoothPlastic"
-	local char = lp.Character
-	if not char then return end
-	local targetMat = Enum.Material[BodySystemState.Material] or Enum.Material.SmoothPlastic
-	for _, p in ipairs(char:GetChildren()) do
-		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
-			p.Material = targetMat
-			if tintColor then p.Color = tintColor end
-		end
-	end
-end
-
-local SetSkinColor, ApplyBodyPreset, RecalculateHipHeight
-do
-	RecalculateHipHeight = function(targetChar)
-		if not targetChar or not targetChar.Parent then return end
-		local hum = targetChar:FindFirstChildOfClass("Humanoid")
-		local hrp = targetChar:FindFirstChild("HumanoidRootPart")
-		if not hum or not hrp then return end
-		if targetChar:FindFirstChild("Torso") and not targetChar:FindFirstChild("UpperTorso") then
-			hum.HipHeight = 0
-			return
-		end
-		local lt = targetChar:FindFirstChild("LowerTorso")
-		local side = "Left"
-		local uLeg = targetChar:FindFirstChild("LeftUpperLeg")
-		local lLeg = targetChar:FindFirstChild("LeftLowerLeg")
-		local foot = targetChar:FindFirstChild("LeftFoot")
-		if not (uLeg and lLeg and foot) then
-			side = "Right"
-			uLeg = targetChar:FindFirstChild("RightUpperLeg")
-			lLeg = targetChar:FindFirstChild("RightLowerLeg")
-			foot = targetChar:FindFirstChild("RightFoot")
-		end
-		if not (lt and uLeg and lLeg and foot) then return end
-		local rHRP = hrp:FindFirstChild("RootRigAttachment")
-		local rLT = lt:FindFirstChild("RootRigAttachment")
-		local hLT = lt:FindFirstChild(side .. "HipRigAttachment")
-		local hUL = uLeg:FindFirstChild(side .. "HipRigAttachment")
-		local kUL = uLeg:FindFirstChild(side .. "KneeRigAttachment")
-		local kLL = lLeg:FindFirstChild(side .. "KneeRigAttachment")
-		local aLL = lLeg:FindFirstChild(side .. "AnkleRigAttachment")
-		local aF = foot:FindFirstChild(side .. "AnkleRigAttachment")
-		if rHRP and rLT and hLT and hUL and kUL and kLL and aLL and aF then
-			local hipH = (rHRP.Position.Y - rLT.Position.Y)
-				+ (rLT.Position.Y - hLT.Position.Y)
-				+ (hUL.Position.Y - kUL.Position.Y)
-				+ (kLL.Position.Y - aLL.Position.Y)
-				+ (aF.Position.Y + foot.Size.Y * 0.5)
-			if hipH > 0.2 then
-				hum.HipHeight = hipH
-			end
-		end
-	end
-	local BodyPresets = {
-		["Default"] = { BodyHeightScale = 1.0, BodyWidthScale = 1.0, BodyDepthScale = 1.0, HeadScale = 1.0, BodyProportionScale = 0, BodyTypeScale = 0 },
-		["Slim / Athletic"] = { BodyHeightScale = 1.05, BodyWidthScale = 0.82, BodyDepthScale = 0.82, HeadScale = 0.95, BodyProportionScale = 0.25, BodyTypeScale = 0.3 },
-		["Chibi / Mini"] = { BodyHeightScale = 0.65, BodyWidthScale = 0.75, BodyDepthScale = 0.75, HeadScale = 1.25, BodyProportionScale = 0, BodyTypeScale = 0 },
-		["Tall / Giant"] = { BodyHeightScale = 1.45, BodyWidthScale = 1.2, BodyDepthScale = 1.2, HeadScale = 1.05, BodyProportionScale = 0.1, BodyTypeScale = 0.2 },
-		["Buff / Heavy"] = { BodyHeightScale = 1.1, BodyWidthScale = 1.45, BodyDepthScale = 1.35, HeadScale = 0.95, BodyProportionScale = 0, BodyTypeScale = 0 },
-		["Blocky R6-Style"] = { BodyHeightScale = 1.0, BodyWidthScale = 1.0, BodyDepthScale = 1.0, HeadScale = 1.0, BodyProportionScale = 0, BodyTypeScale = 0 },
-	}
-
-	SetSkinColor = function(color)
-		BodySystemState.SkinColor = color
-		local char = lp.Character
-		if not char or not color then return end
-		SnapshotOriginalAvatar()
-		local bc = char:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors", char)
-		bc.HeadColor3 = color
-		bc.LeftArmColor3 = color
-		bc.RightArmColor3 = color
-		bc.LeftLegColor3 = color
-		bc.RightLegColor3 = color
-		bc.TorsoColor3 = color
-		for _, p in ipairs(char:GetChildren()) do
-			if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
-				p.Color = color
-			end
-		end
-	end
-
-	ApplyBodyPreset = function(presetName)
-		local preset = BodyPresets[presetName]
-		if not preset then return end
-		BodySystemState.BodyPreset = presetName
-		local char = lp.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if not hum then return end
-		SnapshotOriginalAvatar()
-		for scaleName, val in pairs(preset) do
-			local obj = hum:FindFirstChild(scaleName)
-			if not obj then
-				obj = Instance.new("NumberValue")
-				obj.Name = scaleName
-				obj.Parent = hum
-			end
-			obj.Value = val
-		end
-		pcall(RecalculateHipHeight, char)
-	end
-end
-
-NVL_Connect(lp.CharacterAdded, function()
-	if not BodySystemState.AutoReapply then return end
-	task.delay(0.6, function()
-		if BodySystemState.LastUserQuery then
-			ApplyCustomCharacter(BodySystemState.LastUserQuery)
-			task.wait(0.4)
-		end
-		if BodySystemState.BodyPreset and BodySystemState.BodyPreset ~= "Default" then
-			ApplyBodyPreset(BodySystemState.BodyPreset)
-		end
-		if BodySystemState.Material and BodySystemState.Material ~= "SmoothPlastic" then
-			SetBodyMaterial(BodySystemState.Material)
-		end
-		if BodySystemState.SkinColor then
-			SetSkinColor(BodySystemState.SkinColor)
-		end
-		if BodySystemState.Headless then SetHeadless(true) end
-		if BodySystemState.Korblox then SetKorbloxLeg(true) end
-	end)
-end)
-
--- METHOD 6: Reset Original Skin (Full Reversion: Scales, Limbs, Anims, Clothes, Colors)
-local function ResetOriginalSkin()
-	local char = lp.Character
-	if not char or not OriginalAvatarState then return end
-
-	-- Restore Body Scales
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if hum and OriginalAvatarState.Scales then
-		for scaleName, val in pairs(OriginalAvatarState.Scales) do
-			local scaleObj = hum:FindFirstChild(scaleName)
-			if scaleObj and scaleObj:IsA("NumberValue") then
-				scaleObj.Value = val
-			end
-		end
-	end
-
-	-- Restore Limbs Mesh Geometry
-	if OriginalAvatarState.Limbs then
-		for partName, limbData in pairs(OriginalAvatarState.Limbs) do
-			local part = char:FindFirstChild(partName)
-			if part and part:IsA("MeshPart") then
-				if limbData.MeshId and limbData.MeshId ~= "" then
-					pcall(function() part.MeshId = limbData.MeshId end)
-				end
-				if limbData.TextureID then
-					pcall(function() part.TextureID = limbData.TextureID end)
-				end
-				if limbData.Size then
-					pcall(function() part.Size = limbData.Size end)
-				end
-				if limbData.Transparency then
-					pcall(function() part.Transparency = limbData.Transparency end)
-				end
-			end
-		end
-	end
-
-	-- Restore Animation Pack
-	local animate = char:FindFirstChild("Animate")
-	if animate and OriginalAvatarState.Animations then
-		for slotName, animMap in pairs(OriginalAvatarState.Animations) do
-			local slotFolder = animate:FindFirstChild(slotName)
-			if slotFolder then
-				for animName, animId in pairs(animMap) do
-					local animObj = slotFolder:FindFirstChild(animName)
-					if animObj and animObj:IsA("Animation") then
-						animObj.AnimationId = animId
-					end
-				end
-			end
-		end
-		if hum then
-			local animator = hum:FindFirstChildOfClass("Animator")
-			if animator then
-				for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-					pcall(function() track:Stop(0.1) end)
-				end
-			end
-		end
-	end
-
-	-- Remove custom accessories
-	for _, item in ipairs(char:GetChildren()) do
-		if item:IsA("Accessory") then
-			pcall(function() item:Destroy() end)
-		end
-	end
-
-	-- Restore clothes
-	local shirt = char:FindFirstChildOfClass("Shirt")
-	if shirt then
-		if OriginalAvatarState.Shirt ~= "" then
-			shirt.ShirtTemplate = OriginalAvatarState.Shirt
-		else
-			shirt:Destroy()
-		end
-	end
-	local pants = char:FindFirstChildOfClass("Pants")
-	if pants then
-		if OriginalAvatarState.Pants ~= "" then
-			pants.PantsTemplate = OriginalAvatarState.Pants
-		else
-			pants:Destroy()
-		end
-	end
-
-	-- Restore Colors & Materials
-	local bc = char:FindFirstChildOfClass("BodyColors")
-	if bc and OriginalAvatarState.HeadColor then
-		bc.HeadColor3 = OriginalAvatarState.HeadColor
-		bc.TorsoColor3 = OriginalAvatarState.TorsoColor
-		bc.LeftArmColor3 = OriginalAvatarState.LeftArmColor
-		bc.RightArmColor3 = OriginalAvatarState.RightArmColor
-		bc.LeftLegColor3 = OriginalAvatarState.LeftLegColor
-		bc.RightLegColor3 = OriginalAvatarState.RightLegColor
-	end
-
-	for _, p in ipairs(char:GetChildren()) do
-		if p:IsA("BasePart") then
-			p.Material = Enum.Material.SmoothPlastic
-		end
-	end
-
-	-- Restore Face Decal
-	local head = char:FindFirstChild("Head")
-	if head then
-		local face = head:FindFirstChild("face")
-		if face and face:IsA("Decal") then
-			face.Texture = OriginalAvatarState.FaceTexture or ""
-			face.Transparency = 0
-		elseif OriginalAvatarState.FaceTexture and OriginalAvatarState.FaceTexture ~= "" then
-			local newFace = Instance.new("Decal")
-			newFace.Name = "face"
-			newFace.Texture = OriginalAvatarState.FaceTexture
-			newFace.Parent = head
-		end
-	end
-
-	-- Restore Headless & Korblox
-	SetHeadless(false)
-	SetKorbloxLeg(false)
-
-	-- Restore Original Accessories
-	for _, acc in ipairs(OriginalAvatarState.Accessories) do
-		if acc then
-			local clone = acc:Clone()
-			SafeWeldAccessory(clone, char)
-		end
-	end
-
-	pcall(function()
-		Window:SendNotification({
-			Title = "Custom Character",
-			Description = "Reset to original avatar appearance & animations.",
-			Duration = 3,
-		})
-	end)
-	print("[NVL-Win] Reset to Original Avatar Skin & Animations successfully.")
-end
-getgenv().ResetOriginalSkin = ResetOriginalSkin
-
 -- Left Column: Card 1 - ESP Main
 local VisualsMainCard = PlayersTab:CreateCard({
 	Title = "ESP Main",
@@ -3803,248 +2883,8948 @@ CardSelfEffects:CreateSlider({
 	end,
 })
 
-local CardModSkin = PlayersTab:CreateCard({
-	Title = "Custom Character & Avatar",
-	Side = "right",
-	Icon = MemoryAssets.Icons.users or "",
-	SubTab = "Self",
-})
+-- ========================================================================
+-- Players -> Self:
+--   1. Top-Right (RightCol): Emote Presets Card (Height-locked to Self Effects — ZERO overlap!)
+--   2. Bottom Full-Width Horizontal Zone (Right below Self Aura Size):
+--      Complete Standalone Custom Character + Ingame Copier + 3D Inspector + 547-Item Wardrobe
+-- ========================================================================
+;(function()
+	local MarketplaceService = (cloneref and cloneref(game:GetService("MarketplaceService"))) or game:GetService("MarketplaceService")
+	local InsertService = (cloneref and cloneref(game:GetService("InsertService"))) or game:GetService("InsertService")
+	local HttpService = (cloneref and cloneref(game:GetService("HttpService"))) or game:GetService("HttpService")
+	local TweenService = (cloneref and cloneref(game:GetService("TweenService"))) or game:GetService("TweenService")
+	local CoreGuiTarget = (gethui and gethui()) or (cloneref and cloneref(game:GetService("CoreGui"))) or game:GetService("CoreGui")
 
-local SelectedSkinPreset = "10442891740"
-local CustomSkinUserQuery = ""
-local CustomSkinAssetQuery = ""
-local SelectedCopierPlayer = ""
+	if getgenv().__NVL_Win_CustomCharGui then
+		pcall(function() getgenv().__NVL_Win_CustomCharGui:Destroy() end)
+		getgenv().__NVL_Win_CustomCharGui = nil
+	end
+	local OverlayGui = Instance.new("ScreenGui")
+	OverlayGui.Name = "NVL_Win_CustomCharOverlays"
+	OverlayGui.ResetOnSpawn = false
+	OverlayGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	OverlayGui.DisplayOrder = 999
+	OverlayGui.Parent = CoreGuiTarget
+	getgenv().__NVL_Win_CustomCharGui = OverlayGui
 
-CardModSkin:CreateToggle({
-	Name = "Custom Character",
-	Default = false,
-	Callback = function(v)
-		if v then
-			local target = (CustomSkinUserQuery ~= "" and CustomSkinUserQuery) or SelectedSkinPreset
-			ApplyCustomCharacter(target)
+	local function NVL_Tween(inst, duration, props, style, dir)
+		if not inst or not inst.Parent then return end
+		local tw = TweenService:Create(
+			inst,
+			TweenInfo.new(duration or 0.2, style or Enum.EasingStyle.Quart, dir or Enum.EasingDirection.Out),
+			props
+		)
+		tw:Play()
+		return tw
+	end
+
+	local function NVL_AttachBtnAnim(btn, stroke, defaultBg, hoverBg, defaultStroke, hoverStroke, clickBg)
+		if not btn then return end
+		btn.MouseEnter:Connect(function()
+			NVL_Tween(btn, 0.15, { BackgroundColor3 = hoverBg })
+			if stroke and hoverStroke then NVL_Tween(stroke, 0.15, { Color = hoverStroke }) end
+		end)
+		btn.MouseLeave:Connect(function()
+			NVL_Tween(btn, 0.15, { BackgroundColor3 = defaultBg })
+			if stroke and defaultStroke then NVL_Tween(stroke, 0.15, { Color = defaultStroke }) end
+		end)
+		btn.MouseButton1Click:Connect(function()
+			if clickBg then
+				NVL_Tween(btn, 0.08, { BackgroundColor3 = clickBg })
+				task.delay(0.1, function()
+					if btn and btn.Parent then
+						NVL_Tween(btn, 0.18, { BackgroundColor3 = hoverBg })
+					end
+				end)
+			end
+		end)
+	end
+
+	local function NVL_AnimatePopupOpen(frame, targetSize)
+		if not frame then return end
+		frame.Visible = true
+		local startSize = UDim2.new(targetSize.X.Scale, math.floor(targetSize.X.Offset * 0.94), targetSize.Y.Scale, math.floor(targetSize.Y.Offset * 0.94))
+		frame.Size = startSize
+		NVL_Tween(frame, 0.22, { Size = targetSize }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	end
+
+	local function NVL_AnimateSubCardShow(frame, show)
+		if not frame then return end
+		if show then
+			frame.Visible = true
+			local items = frame:FindFirstChild("Items")
+			if items then
+				local pad = items:FindFirstChildOfClass("UIPadding")
+				if pad then
+					pad.PaddingTop = UDim.new(0, 10)
+					NVL_Tween(pad, 0.24, { PaddingTop = UDim.new(0, 4) })
+				end
+			end
+			local st = frame:FindFirstChildOfClass("UIStroke")
+			if st then
+				st.Color = Color3.fromRGB(59, 51, 76)
+				NVL_Tween(st, 0.45, { Color = Color3.fromRGB(22, 22, 25) })
+			end
 		else
-			ResetOriginalSkin()
+			frame.Visible = false
 		end
-	end,
-})
+	end
 
-CardModSkin:CreateDropdown({
-	Name = "Featured Avatar Profiles",
-	Options = {
-		"10442891740 - Cyber Neon",
-		"10536288229 - Minimalist Dark",
-		"10708887824 - Street Aesthetic",
-		"1103193770 - Stealth Korblox",
-		"2684599493 - Tactical Hoodie",
-		"1046787815 - Retro Casual",
-		"10639617194 - Comel Pastel",
-		"10915292293 - Modern Y2K",
-	},
-	Default = "10442891740 - Cyber Neon",
-	Callback = function(opt)
-		local extractedId = string.match(opt, "^(%d+)")
-		if extractedId then
-			SelectedSkinPreset = extractedId
+	local BASE_DIR = "uisimbl"
+	local function EnsureFolders()
+		if not (isfolder and makefolder) then return end
+		for _, sub in ipairs({
+			BASE_DIR,
+			BASE_DIR .. "/Character",
+			BASE_DIR .. "/FilePlusPlus",
+			BASE_DIR .. "/IngameCopier",
+			BASE_DIR .. "/IDPlusPlus",
+		}) do
+			if not isfolder(sub) then pcall(makefolder, sub) end
 		end
-	end,
-})
-CardModSkin:CreateButton({
-	Name = "Apply Selected Profile",
-	Callback = function()
-		ApplyCustomCharacter(SelectedSkinPreset)
-	end,
-})
-CardModSkin:CreateInput({
-	Placeholder = "Custom User (Username or User ID)",
-	Callback = function(text)
-		CustomSkinUserQuery = text
-	end,
-})
-CardModSkin:CreateButton({
-	Name = "Apply Custom Character",
-	Callback = function()
-		if CustomSkinUserQuery and CustomSkinUserQuery ~= "" then
-			ApplyCustomCharacter(CustomSkinUserQuery)
-		else
-			ApplyCustomCharacter(SelectedSkinPreset)
-		end
-	end,
-})
-CardModSkin:CreateInput({
-	Placeholder = "Catalog Item ID (e.g. 31101391)",
-	Callback = function(text)
-		CustomSkinAssetQuery = text
-	end,
-})
-CardModSkin:CreateButton({
-	Name = "Equip Catalog Item",
-	Callback = function()
-		if CustomSkinAssetQuery and CustomSkinAssetQuery ~= "" then
-			ApplyCatalogItem(CustomSkinAssetQuery)
-		end
-	end,
-})
-CardModSkin:CreateToggle({
-	Name = "Headless Mode",
-	Default = false,
-	Callback = function(v)
-		SetHeadless(v)
-	end,
-})
-CardModSkin:CreateToggle({
-	Name = "Korblox Right Leg",
-	Default = false,
-	Callback = function(v)
-		SetKorbloxLeg(v)
-	end,
-})
-CardModSkin:CreateButton({
-	Name = "Reset Original Skin",
-	Danger = true,
-	Callback = function()
-		ResetOriginalSkin()
-	end,
-})
+	end
+	EnsureFolders()
 
-do
-	local function SetBodyScale(scaleName, val)
+	local function SafeReadJSON(paths, fallback)
+		if not (isfile and readfile) then return fallback end
+		for _, p in ipairs(paths) do
+			if isfile(p) then
+				local ok, raw = pcall(readfile, p)
+				if ok and raw and raw ~= "" then
+					local okDec, dec = pcall(function() return HttpService:JSONDecode(raw) end)
+					if okDec and type(dec) == "table" then return dec end
+				end
+			end
+		end
+		return fallback
+	end
+
+	local function SafeWriteJSON(path, tbl)
+		if not writefile then return end
+		EnsureFolders()
+		local okEnc, raw = pcall(function() return HttpService:JSONEncode(tbl) end)
+		if okEnc and raw then pcall(writefile, path, raw) end
+	end
+
+	-- Shared Favourites & Notes Registry
+	local FAV_FILE = BASE_DIR .. "/nvl_favourites.json"
+	local NOTES_FILE = BASE_DIR .. "/nvl_char_notes.json"
+	local FavSet = SafeReadJSON({ FAV_FILE, "NVL_Private/nvl_favourites.json", "NVL_Private/favourites.json" }, {})
+	local CharNotes = SafeReadJSON({ NOTES_FILE, "NVL_Private/custom_char_notes.json" }, {})
+
+	local function StripStar(s)
+		return tostring(s or ""):gsub("^[%s*⭐★]+", ""):match("^%s*(.-)%s*$")
+	end
+
+	local function FormatWithFav(s)
+		local clean = StripStar(s)
+		local idPart = clean:match("^(%d+)")
+		if FavSet[clean] or (idPart and FavSet[idPart]) then
+			return "⭐ " .. clean
+		end
+		return clean
+	end
+
+	local function OrganizeFavList(list)
+		local favs, norms = {}, {}
+		for _, item in ipairs(list) do
+			local formatted = FormatWithFav(item)
+			if formatted:find("⭐") then
+				table.insert(favs, formatted)
+			else
+				table.insert(norms, formatted)
+			end
+		end
+		local out = {}
+		for _, v in ipairs(favs) do table.insert(out, v) end
+		for _, v in ipairs(norms) do table.insert(out, v) end
+		return out
+	end
+
+	-- ====================================================================
+	-- PART 1: EMOTE PRESETS ENGINE & CARD (TOP-RIGHT, HEIGHT-LOCKED!)
+	-- ====================================================================
+	local PopularEmotes = {
+		["Beat Da Koto Nai"] = "rbxassetid://122639636262924",
+		["Chinese Dance: Da Koto Nai"] = "rbxassetid://131564504226925",
+		["Mega Poop Aura"] = "rbxassetid://120062749676884",
+		["Hype Dance"] = "rbxassetid://81108310619663",
+		["Hype Dance 2"] = "rbxassetid://100241629262397",
+		["Illusionary Daytime"] = "rbxassetid://108423029518590",
+		["Brazilian Dance Viral Trend"] = "rbxassetid://138980897636026",
+		["Jamal's Passinho"] = "rbxassetid://135877894695218",
+		["TYLA - CHANEL"] = "rbxassetid://119696276842469",
+		["OG Tylil Dance"] = "rbxassetid://130884257276358",
+		["Bye Bye Jawline Mog"] = "rbxassetid://101417495109275",
+		["NSYNC - Bye Bye Bye"] = "rbxassetid://112539507729065",
+		["Griddy Meme Dance"] = "rbxassetid://114931199677542",
+		["Sturdy Meme Dance"] = "rbxassetid://78110949113284",
+		["Caramelldansen Dance"] = "rbxassetid://131412443156874",
+		["Toothless Meme Dance"] = "rbxassetid://71355156510509",
+		["Hatsune Miku Popipo"] = "rbxassetid://96838064213668",
+		["New Jeans - Hype Boy"] = "rbxassetid://108649417466825",
+		["Shikanoko Nokonoko Meme"] = "rbxassetid://114211239095414",
+		["Headless Aura Emote"] = "rbxassetid://129642587443672",
+		["Flying Floating Aura"] = "rbxassetid://91757204092310",
+		["Kawaii Bouncy Anime Girl"] = "rbxassetid://77949063578180",
+	}
+	local BuiltinEmoteNames = {
+		"Griddy Meme Dance",
+		"Beat Da Koto Nai",
+		"Chinese Dance: Da Koto Nai",
+		"Mega Poop Aura",
+		"Hype Dance",
+		"Hype Dance 2",
+		"Illusionary Daytime",
+		"Brazilian Dance Viral Trend",
+		"Jamal's Passinho",
+		"TYLA - CHANEL",
+		"OG Tylil Dance",
+		"Bye Bye Jawline Mog",
+		"NSYNC - Bye Bye Bye",
+		"Sturdy Meme Dance",
+		"Caramelldansen Dance",
+		"Toothless Meme Dance",
+		"Hatsune Miku Popipo",
+		"New Jeans - Hype Boy",
+		"Shikanoko Nokonoko Meme",
+		"Headless Aura Emote",
+		"Flying Floating Aura",
+		"Kawaii Bouncy Anime Girl",
+	}
+	local BuiltinEmoteSet = {}
+	for _, n in ipairs(BuiltinEmoteNames) do BuiltinEmoteSet[n] = true end
+
+	local CustomEmotesDict = SafeReadJSON({
+		BASE_DIR .. "/neverlose_custom_emotes.json",
+		"NVL_Private/neverlose_custom_emotes.json",
+		"neverlose_custom_emotes.json",
+	}, {})
+	local EmoteNamesList = {}
+	for _, n in ipairs(BuiltinEmoteNames) do table.insert(EmoteNamesList, n) end
+	for cName, cId in pairs(CustomEmotesDict) do
+		if type(cName) == "string" and type(cId) == "string" and cName ~= "" and cId ~= "" then
+			PopularEmotes[cName] = cId
+			if not table.find(EmoteNamesList, cName) then
+				table.insert(EmoteNamesList, cName)
+			end
+		end
+	end
+
+	local function ResolveRbxAnimationId(catalogId)
+		local idStr = tostring(catalogId or ""):match("%d+")
+		if not idStr then return "" end
+		local objs = NVL_CachedGetObj(idStr)
+		if objs then
+			local function findAnim(inst, depth)
+				if depth > 8 then return nil end
+				if inst:IsA("Animation") and inst.AnimationId ~= "" then return inst.AnimationId end
+				if inst:IsA("KeyframeSequence") then return "rbxassetid://" .. idStr end
+				for _, ch in ipairs(inst:GetChildren()) do
+					local r = findAnim(ch, depth + 1)
+					if r then return r end
+				end
+				return nil
+			end
+			for _, o in ipairs(objs) do
+				local res = findAnim(o, 0)
+				if res then return res end
+			end
+		end
+		return "rbxassetid://" .. idStr
+	end
+
+	local EmoteState = {
+		Enabled = false,
+		Selected = "Griddy Meme Dance",
+		CurrentAnimId = PopularEmotes["Griddy Meme Dance"],
+		CustomNameInput = "",
+		CatalogIdInput = "120062749676884",
+		LastResolvedId = "rbxassetid://15609995579",
+		SpeedPct = 100,
+		LagPct = 0,
+		UnlockPacks = false,
+	}
+
+	local ActiveEmoteTracks = {}
+	local CurrentEmoteAnimInst = nil
+	local function StopEmoteAnimation()
+		for _, tr in ipairs(ActiveEmoteTracks) do
+			pcall(function() tr:Stop(0.1) end)
+		end
+		table.clear(ActiveEmoteTracks)
+		if CurrentEmoteAnimInst then
+			pcall(function() CurrentEmoteAnimInst:Destroy() end)
+			CurrentEmoteAnimInst = nil
+		end
+	end
+
+	local function PlayEmoteAnimation(animId)
+		StopEmoteAnimation()
+		if not animId or animId == "" then return end
 		local char = lp.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if not hum then return end
-		local obj = hum:FindFirstChild(scaleName)
-		if not obj then
-			obj = Instance.new("NumberValue")
-			obj.Name = scaleName
-			obj.Parent = hum
-		end
-		obj.Value = val
+		local animator = hum:FindFirstChildOfClass("Animator") or hum
+		pcall(function()
+			CurrentEmoteAnimInst = Instance.new("Animation")
+			CurrentEmoteAnimInst.AnimationId = animId
+			local trk = animator:LoadAnimation(CurrentEmoteAnimInst)
+			trk.Priority = Enum.AnimationPriority.Action4
+			trk.Looped = true
+			trk:AdjustSpeed((EmoteState.SpeedPct or 100) / 100)
+			table.insert(ActiveEmoteTracks, trk)
+			trk:Play(0.1)
+		end)
 	end
 
-	local sHeight = CardModSkin:CreateSlider({
-		Name = "Body Height",
-		Min = 0.5,
-		Max = 2.0,
-		Default = 1.0,
-		Decimals = 2,
-		Callback = function(v) SetBodyScale("BodyHeightScale", v) end,
+	-- Animation Speed & Animation Lag Loop (Event-gated, 0 FPS overhead when idle)
+	local AnimLagMap = {}
+	local AnimLastUpdate = 0
+	local AnimLastFreezeTick = 0
+	local AnimLastFreeze = 0
+	local AnimFrozen = false
+
+	NVL_Connect(RunService.Heartbeat, function()
+		local spd = (EmoteState.SpeedPct or 100) / 100
+		local lag = EmoteState.LagPct or 0
+		if spd == 1 and lag <= 0 then return end
+		local now = os.clock()
+		if now - AnimLastUpdate < 0.025 then return end
+		AnimLastUpdate = now
+
+		local char = lp.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not hum then return end
+		local tracks = hum:GetPlayingAnimationTracks()
+
+		if lag > 0 then
+			local lagAmt = lag / 150
+			if now - AnimLastFreezeTick > lagAmt then
+				AnimLastFreezeTick = now
+				task.defer(function() AnimLastFreeze = os.clock() end)
+				AnimFrozen = false
+			else
+				AnimFrozen = true
+			end
+			for i = 1, #tracks do
+				local t = tracks[i]
+				pcall(function()
+					if not AnimFrozen then
+						AnimLagMap[t] = t.TimePosition + (now - AnimLastFreeze) * spd
+					else
+						t.TimePosition = AnimLagMap[t] or 0
+					end
+				end)
+			end
+		end
+
+		for i = 1, #tracks do
+			local t = tracks[i]
+			pcall(function()
+				if t.Speed ~= spd then t:AdjustSpeed(spd) end
+			end)
+		end
+	end)
+
+	local function TryUnlockAnimPacks()
+		pcall(function()
+			local pgui = lp:FindFirstChild("PlayerGui")
+			local mg = pgui and pgui:FindFirstChild("MainScreenGui")
+			if mg then
+				local p1 = mg:FindFirstChild("AnimationPack")
+				local p2 = mg:FindFirstChild("AnimationPlusPack")
+				if p1 then p1.Visible = true end
+				if p2 then p2.Visible = true end
+			end
+		end)
+	end
+
+	NVL_Connect(lp.CharacterAdded, function(newChar)
+		newChar:WaitForChild("Humanoid", 10)
+		task.wait(0.65)
+		if EmoteState.Enabled and EmoteState.CurrentAnimId then
+			PlayEmoteAnimation(EmoteState.CurrentAnimId)
+		end
+		if EmoteState.UnlockPacks then
+			TryUnlockAnimPacks()
+		end
+	end)
+
+	-- Build CardEmote at Top-Right (exact old spot of Custom Character, strictly bounded to Self Effects height!)
+	local CardEmote = PlayersTab:CreateCard({
+		Title = "Emote",
+		Side = "right",
+		Icon = MemoryAssets.Icons.users or "",
+		SubTab = "Self",
 	})
-	local sWidth = CardModSkin:CreateSlider({
-		Name = "Body Width",
-		Min = 0.5,
-		Max = 2.0,
-		Default = 1.0,
-		Decimals = 2,
-		Callback = function(v) SetBodyScale("BodyWidthScale", v) end,
-	})
-	local sDepth = CardModSkin:CreateSlider({
-		Name = "Body Depth",
-		Min = 0.5,
-		Max = 2.0,
-		Default = 1.0,
-		Decimals = 2,
-		Callback = function(v) SetBodyScale("BodyDepthScale", v) end,
-	})
-	local sHead = CardModSkin:CreateSlider({
-		Name = "Head Scale",
-		Min = 0.5,
-		Max = 2.0,
-		Default = 1.0,
-		Decimals = 2,
-		Callback = function(v) SetBodyScale("HeadScale", v) end,
-	})
-	local sProp = CardModSkin:CreateSlider({
-		Name = "Body Proportions",
-		Min = 0,
-		Max = 1.0,
-		Default = 0,
-		Decimals = 2,
-		Callback = function(v) SetBodyScale("BodyProportionScale", v) end,
-	})
-	CardModSkin:CreateButton({
-		Name = "Reset Body Scales",
-		Callback = function()
-			if sHeight and sHeight.Set then sHeight.Set(1.0) end
-			if sWidth and sWidth.Set then sWidth.Set(1.0) end
-			if sDepth and sDepth.Set then sDepth.Set(1.0) end
-			if sHead and sHead.Set then sHead.Set(1.0) end
-			if sProp and sProp.Set then sProp.Set(0) end
-			SetBodyScale("BodyHeightScale", 1.0)
-			SetBodyScale("BodyWidthScale", 1.0)
-			SetBodyScale("BodyDepthScale", 1.0)
-			SetBodyScale("HeadScale", 1.0)
-			SetBodyScale("BodyProportionScale", 0)
+
+	-- Wrap CardEmote's Items inside an internal ScrollingFrame so CardEmote NEVER pierces the Horizontal Custom Character zone!
+	local emoteItemsFrame = CardEmote.Instance:FindFirstChild("Items")
+	if emoteItemsFrame then
+		CardEmote.Instance.AutomaticSize = Enum.AutomaticSize.None
+		CardEmote.Instance.ClipsDescendants = true
+		CardEmote.Instance.Size = UDim2.new(1, 0, 0, 236)
+
+		local emoteScroll = Instance.new("ScrollingFrame")
+		emoteScroll.Name = "EmoteScroll"
+		emoteScroll.Parent = CardEmote.Instance
+		emoteScroll.Position = UDim2.new(0, 0, 0, 35)
+		emoteScroll.Size = UDim2.new(1, 0, 1, -37)
+		emoteScroll.BackgroundTransparency = 1
+		emoteScroll.BorderSizePixel = 0
+		emoteScroll.ScrollBarThickness = 2
+		emoteScroll.ScrollBarImageColor3 = Color3.fromRGB(186, 145, 252)
+		emoteScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+		emoteScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		emoteScroll.ZIndex = 3
+
+		emoteItemsFrame.Position = UDim2.new(0, 0, 0, 0)
+		emoteItemsFrame.Size = UDim2.new(1, -4, 0, 0)
+		emoteItemsFrame.Parent = emoteScroll
+	end
+
+	CardEmote:CreateToggle({
+		Name = "Emote",
+		Default = false,
+		HasSettings = true,
+		Keybind = Enum.KeyCode.V,
+		Mode = "Toggle",
+		ShowInBinds = true,
+		Callback = function(v)
+			EmoteState.Enabled = v
+			if v then
+				PlayEmoteAnimation(EmoteState.CurrentAnimId)
+			else
+				StopEmoteAnimation()
+			end
 		end,
 	})
-end
 
-CardModSkin:CreateDropdown({
-	Name = "Body Preset",
-	Options = { "Default", "Slim / Athletic", "Chibi / Mini", "Tall / Giant", "Buff / Heavy", "Blocky R6-Style" },
-	Default = "Default",
-	Callback = function(opt)
-		ApplyBodyPreset(opt)
-	end,
-})
-CardModSkin:CreateDropdown({
-	Name = "Body Material",
-	Options = { "SmoothPlastic", "Neon", "ForceField", "Glass", "Metal", "Ice", "Granite", "Foil" },
-	Default = "SmoothPlastic",
-	Callback = function(opt)
-		SetBodyMaterial(opt)
-	end,
-})
-CardModSkin:CreateColorPicker({
-	Name = "Skin Tone Color",
-	Default = Color3.fromRGB(255, 224, 189),
-	Callback = function(c)
-		SetSkinColor(c)
-	end,
-})
-CardModSkin:CreateToggle({
-	Name = "Auto-Reapply on Respawn",
-	Default = false,
-	Callback = function(v)
-		BodySystemState.AutoReapply = v
-	end,
-})
+	local EmotePresetDD = CardEmote:CreateDropdown({
+		Name = "Emote Presets",
+		Options = OrganizeFavList(EmoteNamesList),
+		Default = FormatWithFav("Griddy Meme Dance"),
+		Callback = function(opt)
+			local clean = StripStar(opt)
+			EmoteState.Selected = clean
+			local anim = PopularEmotes[clean] or PopularEmotes[opt]
+			if anim then
+				EmoteState.CurrentAnimId = anim
+				if EmoteState.Enabled then
+					PlayEmoteAnimation(anim)
+				end
+			end
+		end,
+	})
 
-do
-	local function GetPlayerNames()
-		local list = {}
+	CardEmote:CreateInput({
+		Placeholder = "Custom Emote Name (e.g. My Dance)",
+		Callback = function(txt)
+			EmoteState.CustomNameInput = txt
+		end,
+	})
+
+	CardEmote:CreateInput({
+		Placeholder = "120062749676884",
+		Callback = function(txt)
+			if txt and txt ~= "" then
+				EmoteState.CatalogIdInput = txt
+			end
+		end,
+	})
+
+	local ResolvedIdDisplayBtn = nil
+
+	CardEmote:CreateButton({
+		Name = "Add Animation To Dropdown",
+		Callback = function()
+			local idNum = tostring(EmoteState.CatalogIdInput or "120062749676884"):match("%d+")
+			if not idNum then
+				MemoryUI:Notify({ Title = "Emote", Content = "Please enter a valid Animation / Catalog ID!", Duration = 2.5 })
+				return
+			end
+			local eName = tostring(EmoteState.CustomNameInput or ""):match("^%s*(.-)%s*$")
+			if not eName or eName == "" then
+				local okInfo, info = pcall(function() return MarketplaceService:GetProductInfo(tonumber(idNum)) end)
+				eName = (okInfo and info and info.Name and info.Name ~= "" and info.Name) or ("Emote " .. idNum)
+			end
+			local resolved = ResolveRbxAnimationId(idNum)
+			PopularEmotes[eName] = resolved
+			CustomEmotesDict[eName] = resolved
+			if not table.find(EmoteNamesList, eName) then
+				table.insert(EmoteNamesList, eName)
+			end
+			SafeWriteJSON(BASE_DIR .. "/neverlose_custom_emotes.json", CustomEmotesDict)
+			local org = OrganizeFavList(EmoteNamesList)
+			EmotePresetDD.SetOptions(org)
+			EmotePresetDD.Set(FormatWithFav(eName))
+			EmoteState.CurrentAnimId = resolved
+			EmoteState.LastResolvedId = resolved
+			if ResolvedIdDisplayBtn and ResolvedIdDisplayBtn.SetText then
+				ResolvedIdDisplayBtn.SetText(resolved)
+			end
+			if EmoteState.Enabled then PlayEmoteAnimation(resolved) end
+			MemoryUI:Notify({ Title = "Emote", Content = "Added & saved emote: " .. eName, Duration = 2.5 })
+		end,
+	})
+
+	CardEmote:CreateButton({
+		Name = "Delete Custom Emote",
+		Callback = function()
+			local clean = StripStar(EmoteState.Selected)
+			if BuiltinEmoteSet[clean] or not CustomEmotesDict[clean] then
+				MemoryUI:Notify({ Title = "Emote", Content = "Built-in emotes cannot be deleted!", Duration = 2.5 })
+				return
+			end
+			CustomEmotesDict[clean] = nil
+			PopularEmotes[clean] = nil
+			local idx = table.find(EmoteNamesList, clean)
+			if idx then table.remove(EmoteNamesList, idx) end
+			SafeWriteJSON(BASE_DIR .. "/neverlose_custom_emotes.json", CustomEmotesDict)
+			local org = OrganizeFavList(EmoteNamesList)
+			EmotePresetDD.SetOptions(org)
+			if org[1] then EmotePresetDD.Set(org[1]) end
+			MemoryUI:Notify({ Title = "Emote", Content = "Deleted custom emote: " .. clean, Duration = 2.5 })
+		end,
+	})
+
+	CardEmote:CreateButton({
+		Name = "Get & Copy RbxAssetId",
+		Callback = function()
+			local idNum = tostring(EmoteState.CatalogIdInput or "120062749676884"):match("%d+")
+			if not idNum then
+				MemoryUI:Notify({ Title = "Emote", Content = "Please enter a valid ID first!", Duration = 2.5 })
+				return
+			end
+			local resolved = ResolveRbxAnimationId(idNum)
+			EmoteState.LastResolvedId = resolved
+			EmoteState.CurrentAnimId = resolved
+			if ResolvedIdDisplayBtn and ResolvedIdDisplayBtn.SetText then
+				ResolvedIdDisplayBtn.SetText(resolved)
+			end
+			if setclipboard then pcall(setclipboard, resolved) end
+			if EmoteState.Enabled then PlayEmoteAnimation(resolved) end
+			MemoryUI:Notify({ Title = "Emote", Content = "Copied: " .. resolved, Duration = 2.5 })
+		end,
+	})
+
+	ResolvedIdDisplayBtn = CardEmote:CreateButton({
+		Name = EmoteState.LastResolvedId,
+		Callback = function()
+			if setclipboard then pcall(setclipboard, EmoteState.LastResolvedId) end
+			MemoryUI:Notify({ Title = "Emote", Content = "Copied: " .. EmoteState.LastResolvedId, Duration = 2 })
+		end,
+	})
+
+	CardEmote:CreateSlider({
+		Name = "Animation speed",
+		Min = 0,
+		Max = 1000,
+		Default = 100,
+		Step = 5,
+		ResetValue = 100,
+		Callback = function(v)
+			EmoteState.SpeedPct = v
+			local char = lp.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum then
+				for _, t in ipairs(hum:GetPlayingAnimationTracks()) do
+					pcall(function() t:AdjustSpeed(v / 100) end)
+				end
+			end
+		end,
+	})
+
+	CardEmote:CreateSlider({
+		Name = "Animation lag",
+		Min = 0,
+		Max = 250,
+		Default = 0,
+		Step = 5,
+		ResetValue = 0,
+		Callback = function(v)
+			EmoteState.LagPct = v
+		end,
+	})
+
+	CardEmote:CreateToggle({
+		Name = "Unlock Animation Packs",
+		Default = false,
+		Callback = function(v)
+			EmoteState.UnlockPacks = v
+			if v then
+				TryUnlockAnimPacks()
+				MemoryUI:Notify({ Title = "Emote", Content = "Animation Packs unlocked!", Duration = 2.5 })
+			end
+		end,
+	})
+
+
+
+	-- ====================================================================
+	-- PART 2: IMPORTED CUSTOM CHARACTER ENGINE FROM NVL.LUA (SUB-SECTION 5.3 + 5.4)
+	-- ====================================================================
+	local LocalPlayer = lp
+	local GuiService = (cloneref and cloneref(game:GetService("GuiService"))) or game:GetService("GuiService")
+	local flags = {
+		custom_character = false,
+		custom_char_model_type = "None",
+		misc_korblox = false,
+		enable_animation = true,
+		custom_char_enable_animation = true,
+		misc_emote = false,
+		target_inspector_click_enabled = false,
+	}
+	local library = {
+		directory = BASE_DIR,
+		gui = OverlayGui,
+		font = Font.fromEnum(Enum.Font.GothamMedium),
+		notification = function(_, cfg)
+			if cfg and cfg.text then
+				MemoryUI:Notify({ Title = "Custom Character", Content = cfg.text, Duration = cfg.time or 2.5 })
+			end
+		end,
+		create = function(_, className, props)
+			local inst = Instance.new(className)
+			if type(props) == "table" then
+				local parent = props.Parent
+				for k, v in pairs(props) do
+					if k ~= "Parent" then
+						pcall(function() inst[k] = v end)
+					end
+				end
+				if parent then
+					pcall(function() inst.Parent = parent end)
+				end
+			end
+			return inst
+		end,
+	}
+	local _nvl_conns = {}
+	local _NVL_DescCache = {}
+	local _NVL_CC_Bridge = {}
+	local OriginalAvatarState = nil
+	local BodySystemState = {
+		AutoReapply = false,
+		LastUserQuery = nil,
+		LastDescription = nil,
+		EnableAnimation = true,
+		BodyPreset = "Default",
+		Material = "SmoothPlastic",
+		SkinColor = nil,
+		Headless = false,
+		Korblox = false,
+	}
+	local active_custom_desc = nil
+	local apply_custom_character = nil
+	local do_korblox = nil
+	local apply_token = 0
+	local desc_cache = {}
+	local pre_korblox_leg_state = nil
+	local hidden_right_foot_accs = {}
+	local active_action_tracks = {}
+	local current_track_instance = nil
+	local stop_action_locomotion = nil
+	local start_action_locomotion = nil
+	local weld_accessory_to_char = nil
+	local sync_all_toggles = nil
+	local set_custom_character_state = nil
+	local IngameCopierCtx = {}
+	getgenv().IngameCopierCtx = IngameCopierCtx
+	getgenv().NVL_IngameCopierCtx = IngameCopierCtx
+
+	local function copy_to_clipboard(str)
+		if setclipboard and str then pcall(setclipboard, tostring(str)) end
+	end
+
+	local function GetServerPlayerNames()
+		local names = { "You" }
 		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= lp then table.insert(list, p.Name) end
+			if p ~= lp then table.insert(names, p.Name) end
 		end
-		if #list == 0 then table.insert(list, "No Players") end
+		return names
+	end
+	local get_obj = getobjects or (game and function(url) return game:GetObjects(url) end)
+	local asset_cache = {}
+	local cached_get_obj
+	local default_avatar_state
+	local snapshot_default_avatar
+	local align_joints
+	local setRigAttachment
+	local apply_v2uni_korblox
+	local revert_v2uni_korblox
+	cached_get_obj = function(assetId)
+		if not assetId or assetId == 0 then return nil end
+		local key = tostring(assetId)
+		if asset_cache[key] then
+			local cloned = {}
+			for _, item in ipairs(asset_cache[key]) do
+				table.insert(cloned, item:Clone())
+			end
+			return cloned
+		end
+		local ok, res = pcall(function() return get_obj("rbxassetid://" .. key) end)
+		if ok and res and #res > 0 then
+			local proto = {}
+			for _, item in ipairs(res) do
+				table.insert(proto, item:Clone())
+			end
+			asset_cache[key] = proto
+			return res
+		end
+		return nil
+	end
+
+	local function safe_destroy_item(item)
+		if not item then return end
+		pcall(function()
+			item.Parent = nil
+			item:Destroy()
+		end)
+	end
+
+	-- Helper: Detect R6 vs R15 Rig reliably
+	local function is_r6_character(char)
+		if not char then return false end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and hum.RigType == Enum.HumanoidRigType.R6 then
+			return true
+		end
+		return (char:FindFirstChild("Torso") ~= nil and char:FindFirstChild("UpperTorso") == nil)
+	end
+
+	-- R15 Package ID -> R6 CharacterMesh Fallback Lookup Table (Official Roblox Asset MeshIds)
+	local R15_PACKAGE_TO_R6_CHARMESH = {
+		-- Woman / Doll Torso & Limbs
+		[82987757]        = { BodyPart = Enum.BodyPart.Torso,    MeshId = 48112070 },
+		[115745153758680] = { BodyPart = Enum.BodyPart.Torso,    MeshId = 48112070 },
+		[7430071038]      = { BodyPart = Enum.BodyPart.Torso,    MeshId = 48112070 },
+		[86499716]        = { BodyPart = Enum.BodyPart.LeftArm,  MeshId = 83001137 },
+		[86499698]        = { BodyPart = Enum.BodyPart.RightArm, MeshId = 83001181 },
+		[86499708]        = { BodyPart = Enum.BodyPart.LeftLeg,  MeshId = 81628361 },
+		[86499753]        = { BodyPart = Enum.BodyPart.RightLeg, MeshId = 81628308 },
+		-- Roblox Girl Torso & Limbs
+		[48474356]        = { BodyPart = Enum.BodyPart.Torso,    MeshId = 48474356 },
+		-- Roblox Boy Torso & Limbs
+		[48081115]        = { BodyPart = Enum.BodyPart.Torso,    MeshId = 48081115 },
+		-- Man Torso & Limbs
+		[86500008]        = { BodyPart = Enum.BodyPart.Torso,    MeshId = 86500008 },
+		[86500054]        = { BodyPart = Enum.BodyPart.LeftArm,  MeshId = 86500054 },
+		[86500036]        = { BodyPart = Enum.BodyPart.RightArm, MeshId = 86500036 },
+		[86500064]        = { BodyPart = Enum.BodyPart.LeftLeg,  MeshId = 86500064 },
+		[86500078]        = { BodyPart = Enum.BodyPart.RightLeg, MeshId = 86500078 },
+		-- Korblox Deathspeaker Right Leg
+		[139607718]       = { BodyPart = Enum.BodyPart.RightLeg, MeshId = 101851696, OverlayTextureId = 902843398 },
+		[139607671]       = { BodyPart = Enum.BodyPart.RightLeg, MeshId = 101851696, OverlayTextureId = 902843398 },
+		[9598310133]      = { BodyPart = Enum.BodyPart.RightLeg, MeshId = 101851696, OverlayTextureId = 902843398 },
+		[101851696]       = { BodyPart = Enum.BodyPart.RightLeg, MeshId = 101851696, OverlayTextureId = 902843398 },
+	}
+
+	local LIMB_KEY_TO_R6_BODYPART = {
+		Torso    = Enum.BodyPart.Torso,
+		LeftArm  = Enum.BodyPart.LeftArm,
+		RightArm = Enum.BodyPart.RightArm,
+		LeftLeg  = Enum.BodyPart.LeftLeg,
+		RightLeg = Enum.BodyPart.RightLeg,
+	}
+
+	-- Helper: Extract ONLY R15ArtistIntent MeshParts from a loaded Limb Package Container
+	-- Prevents R15Fixed from overwriting R15ArtistIntent and causing segmented/detached arms!
+	local function extract_r15_package_parts(container)
+		local parts = {}
+		if not container then return parts end
+		if container:IsA("MeshPart") then
+			table.insert(parts, container)
+			return parts
+		end
+		local artistFolder = container:FindFirstChild("R15ArtistIntent", true) or container:FindFirstChild("R15", true)
+		if artistFolder then
+			for _, ch in ipairs(artistFolder:GetChildren()) do
+				if ch:IsA("MeshPart") then
+					table.insert(parts, ch)
+				end
+			end
+			if #parts > 0 then return parts end
+		end
+		local fixedFolder = container:FindFirstChild("R15Fixed", true)
+		if fixedFolder then
+			for _, ch in ipairs(fixedFolder:GetChildren()) do
+				if ch:IsA("MeshPart") then
+					table.insert(parts, ch)
+				end
+			end
+			if #parts > 0 then return parts end
+		end
+		local seenNames = {}
+		for _, ch in ipairs(container:GetDescendants()) do
+			if ch:IsA("MeshPart") and not seenNames[ch.Name] then
+				seenNames[ch.Name] = true
+				table.insert(parts, ch)
+			end
+		end
+		return parts
+	end
+
+	-- Helper: Extract R6 CharacterMesh from a loaded Limb Package Container (or fallback table)
+	local function apply_r6_package_charmesh(char, limbKey, assetId)
+		if not char or not assetId or assetId <= 0 then return end
+		local targetBodyPart = LIMB_KEY_TO_R6_BODYPART[limbKey]
+		if not targetBodyPart then return end
+
+		-- Remove existing CharacterMesh for this BodyPart
+		for _, ch in ipairs(char:GetChildren()) do
+			if ch:IsA("CharacterMesh") and ch.BodyPart == targetBodyPart then
+				safe_destroy_item(ch)
+			end
+		end
+
+		-- 1. Check fast lookup table first (0ms)
+		local mapped = R15_PACKAGE_TO_R6_CHARMESH[assetId]
+		if mapped and mapped.MeshId then
+			local cm = Instance.new("CharacterMesh")
+			cm.Name = (mapped.MeshId == 101851696 and "KorbloxCharacterMesh") or ("NVL_CharMesh_" .. limbKey)
+			cm.BodyPart = targetBodyPart
+			cm.MeshId = mapped.MeshId
+			if mapped.BaseTextureId then cm.BaseTextureId = mapped.BaseTextureId end
+			if mapped.OverlayTextureId then cm.OverlayTextureId = mapped.OverlayTextureId end
+			cm.Parent = char
+			return
+		end
+
+		-- 2. Inspect loaded package for R6 folder / CharacterMesh
+		task.spawn(function()
+			local res = cached_get_obj(assetId)
+			if not char or not char.Parent or not res or #res == 0 then return end
+			local container = res[1]
+			local foundCm = nil
+			if container:IsA("CharacterMesh") then
+				foundCm = container
+			else
+				local r6Folder = container:FindFirstChild("R6", true)
+				if r6Folder then
+					foundCm = r6Folder:FindFirstChildOfClass("CharacterMesh")
+				end
+				if not foundCm then
+					foundCm = container:FindFirstChildWhichIsA("CharacterMesh", true)
+				end
+			end
+			if foundCm and foundCm:IsA("CharacterMesh") then
+				local clonedCm = foundCm:Clone()
+				clonedCm.Name = "NVL_CharMesh_" .. limbKey
+				clonedCm.BodyPart = targetBodyPart
+				clonedCm.Parent = char
+			end
+		end)
+	end
+
+	-- Client-side Full Avatar Restoration Engine (Supports both R15 and R6 100%)
+	local restore_default_avatar = function(char)
+		local c = char or (LocalPlayer and LocalPlayer.Character)
+		if not c then return end
+		local humanoid = c:FindFirstChildOfClass("Humanoid")
+		local head = c:FindFirstChild("Head")
+		if not humanoid then return end
+
+		-- 1. Stop any custom locomotion & restore default Animate script tracks
+		if stop_action_locomotion then
+			stop_action_locomotion(c)
+		end
+		local animate = c:FindFirstChild("Animate")
+		if animate then
+			animate.Disabled = false
+		end
+
+		-- 2. Remove all custom Accessories, Shirts, Pants, ShirtGraphics, CharacterMeshes, and Wardrobe/Custom instances
+		pcall(function() humanoid:RemoveAccessories() end)
+		for _, item in ipairs(c:GetChildren()) do
+			if item:IsA("Accessory") or item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") or item:IsA("CharacterMesh")
+				or item.Name:find("^NVL_") or item:GetAttribute("NVL_Wardrobe")
+			then
+				safe_destroy_item(item)
+			end
+		end
+
+		-- [FIX]: CHỈ xóa SurfaceAppearance thừa trên các chi, TUYỆT ĐỐI GIỮ LẠI WrapTarget!
+		for _, limb in ipairs(c:GetChildren()) do
+			if limb:IsA("BasePart") and limb.Name ~= "Head" then
+				for _, ch in ipairs(limb:GetChildren()) do
+					if ch:IsA("SurfaceAppearance") then
+						safe_destroy_item(ch)
+					end
+				end
+			end
+		end
+
+		hidden_right_foot_accs = {}
+		pre_korblox_leg_state = nil
+
+		-- 3. Restore from captured default_avatar_state (Client-Safe for both R15 & R6)
+		if default_avatar_state and default_avatar_state.captured then
+			-- 3a. Restore Scales
+			if default_avatar_state.scales then
+				for sName, sVal in pairs(default_avatar_state.scales) do
+					local sv = humanoid:FindFirstChild(sName)
+					if sv and sv:IsA("NumberValue") then
+						sv.Value = sVal
+					end
+				end
+			end
+
+			-- 3b. Restore BodyColors & BasePart Colors
+			if default_avatar_state.body_colors then
+				local bc = c:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors", c)
+				for prop, col in pairs(default_avatar_state.body_colors) do
+					pcall(function() bc[prop] = col end)
+				end
+				local partColorMap = {
+					Head = bc.HeadColor3,
+					UpperTorso = bc.TorsoColor3, LowerTorso = bc.TorsoColor3, Torso = bc.TorsoColor3,
+					LeftUpperArm = bc.LeftArmColor3, LeftLowerArm = bc.LeftArmColor3, LeftHand = bc.LeftArmColor3, ["Left Arm"] = bc.LeftArmColor3,
+					RightUpperArm = bc.RightArmColor3, RightLowerArm = bc.RightArmColor3, RightHand = bc.RightArmColor3, ["Right Arm"] = bc.RightArmColor3,
+					LeftUpperLeg = bc.LeftLegColor3, LeftLowerLeg = bc.LeftLegColor3, LeftFoot = bc.LeftLegColor3, ["Left Leg"] = bc.LeftLegColor3,
+					RightUpperLeg = bc.RightLegColor3, RightLowerLeg = bc.RightLegColor3, RightFoot = bc.RightLegColor3, ["Right Leg"] = bc.RightLegColor3,
+				}
+				for pName, col3 in pairs(partColorMap) do
+					local bp = c:FindFirstChild(pName)
+					if bp and bp:IsA("BasePart") and col3 then
+						pcall(function() bp.Color = col3 end)
+					end
+				end
+			end
+
+			-- 3c. Restore Classic Clothing (Shirt, Pants, ShirtGraphic)
+			if default_avatar_state.shirt_template then
+				local s = Instance.new("Shirt")
+				s.Name = "Shirt"
+				s.ShirtTemplate = default_avatar_state.shirt_template
+				s.Parent = c
+			end
+			if default_avatar_state.pants_template then
+				local p = Instance.new("Pants")
+				p.Name = "Pants"
+				p.PantsTemplate = default_avatar_state.pants_template
+				p.Parent = c
+			end
+			if default_avatar_state.tshirt_graphic then
+				local tg = Instance.new("ShirtGraphic")
+				tg.Name = "Shirt Graphic"
+				tg.Graphic = default_avatar_state.tshirt_graphic
+				tg.Parent = c
+			end
+
+			-- 3d. Restore Head & Face Decal (R15 MeshPart or R6 SpecialMesh)
+			if head then
+				head.Transparency = default_avatar_state.head_transparency or 0
+				if default_avatar_state.head_size then
+					head.Size = default_avatar_state.head_size
+				end
+				if default_avatar_state.head_orig_size then
+					local origH = head:FindFirstChild("OriginalSize")
+					if origH and origH:IsA("Vector3Value") then
+						origH.Value = default_avatar_state.head_orig_size
+					end
+				end
+				if default_avatar_state.head_attachments then
+					for attName, cf in pairs(default_avatar_state.head_attachments) do
+						local origP = default_avatar_state.head_attachment_origins and default_avatar_state.head_attachment_origins[attName]
+						setRigAttachment(head, attName, cf, origP or cf.Position)
+					end
+				end
+				if head:IsA("MeshPart") then
+					if default_avatar_state.head_mesh_part_clone then
+						pcall(function()
+							head:ApplyMesh(default_avatar_state.head_mesh_part_clone)
+						end)
+					end
+					if default_avatar_state.head_mesh_id and default_avatar_state.head_mesh_id ~= "" then
+						head.MeshId = default_avatar_state.head_mesh_id
+					end
+					head.TextureID = default_avatar_state.head_texture_id or ""
+				else
+					local sm = head:FindFirstChildOfClass("SpecialMesh") or Instance.new("SpecialMesh", head)
+					sm.MeshType = default_avatar_state.head_mesh_type or Enum.MeshType.Head
+					sm.MeshId = default_avatar_state.head_mesh_id or ""
+					sm.TextureId = default_avatar_state.head_texture_id or ""
+					if default_avatar_state.head_mesh_scale then
+						sm.Scale = default_avatar_state.head_mesh_scale
+					end
+				end
+
+				-- Dọn các instance của custom outfit cũ trên Head
+				for _, ch in ipairs(head:GetChildren()) do
+					if ch:IsA("Decal") or ch:IsA("Texture") or ch:IsA("SurfaceAppearance") or ch:IsA("FaceControls") or ch:IsA("WrapTarget") then
+						safe_destroy_item(ch)
+					end
+				end
+
+				-- Khôi phục lại SurfaceAppearance, FaceControls, WrapTarget gốc của Head
+				if default_avatar_state.head_extra_instances then
+					for _, savedExtra in ipairs(default_avatar_state.head_extra_instances) do
+						pcall(function()
+							savedExtra:Clone().Parent = head
+						end)
+					end
+				end
+
+				-- Khôi phục lại Face Decal gốc (nếu có)
+				if default_avatar_state.has_face_decal then
+					local faceTex = default_avatar_state.face_texture
+					if faceTex and faceTex ~= "" then
+						local f = Instance.new("Decal")
+						f.Name = default_avatar_state.face_name or "face"
+						f.Texture = faceTex
+						f.Transparency = (default_avatar_state.face_transparency ~= nil and default_avatar_state.face_transparency < 1 and default_avatar_state.face_transparency) or 0
+						f.Color3 = default_avatar_state.face_color3 or Color3.new(1, 1, 1)
+						f.Parent = head
+					end
+				end
+			end
+
+			-- 3e. Restore R15 Limbs & R6 Limbs / CharacterMeshes (KÈM THEO WRAPTARGET GỐC)
+			if default_avatar_state.limbs then
+				for partName, defLimb in pairs(default_avatar_state.limbs) do
+					local charPart = c:FindFirstChild(partName)
+					if charPart and defLimb then
+						if charPart:IsA("MeshPart") then
+							if defLimb.meshClone then
+								pcall(function() charPart:ApplyMesh(defLimb.meshClone) end)
+							end
+							charPart.MeshId = defLimb.meshId or ""
+							charPart.TextureID = defLimb.textureId or ""
+						end
+						if defLimb.size then
+							charPart.Size = defLimb.size
+						end
+						if defLimb.origSize then
+							local orig = charPart:FindFirstChild("OriginalSize")
+							if orig and orig:IsA("Vector3Value") then
+								orig.Value = defLimb.origSize
+							end
+						end
+						-- [FIX QUAN TRỌNG]: Khôi phục lại đúng WrapTarget gốc của từng bộ phận cơ thể
+						if defLimb.wrapTargetClone then
+							pcall(function()
+								local oldWt = charPart:FindFirstChildOfClass("WrapTarget")
+								if oldWt then safe_destroy_item(oldWt) end
+								defLimb.wrapTargetClone:Clone().Parent = charPart
+							end)
+						end
+						if defLimb.attachments then
+							for attName, cf in pairs(defLimb.attachments) do
+								local origP = defLimb.attachmentOrigins and defLimb.attachmentOrigins[attName]
+								setRigAttachment(charPart, attName, cf, origP or cf.Position)
+							end
+						end
+						charPart.Transparency = defLimb.transparency or 0
+					end
+				end
+			end
+
+			if default_avatar_state.r6_character_meshes then
+				for _, savedCm in ipairs(default_avatar_state.r6_character_meshes) do
+					pcall(function()
+						savedCm:Clone().Parent = c
+					end)
+				end
+			end
+
+			-- 3f. Restore Original Cloned Accessories
+			if default_avatar_state.accessories then
+				for _, savedAcc in ipairs(default_avatar_state.accessories) do
+					pcall(function()
+						local clonedAcc = savedAcc:Clone()
+						if clonedAcc and weld_accessory_to_char then
+							weld_accessory_to_char(clonedAcc, c, head, nil, nil)
+						elseif clonedAcc then
+							clonedAcc.Parent = c
+						end
+					end)
+				end
+			end
+
+			-- 3g. Restore exact original Motor6D C0 & C1
+			if default_avatar_state.motors then
+				for _, m in ipairs(c:GetDescendants()) do
+					if m:IsA("Motor6D") and m.Parent then
+						local savedM = default_avatar_state.motors[m.Parent.Name .. "." .. m.Name]
+						if savedM then
+							m.C0 = savedM.C0
+							m.C1 = savedM.C1
+						end
+					end
+				end
+			end
+		else
+			local ok, orig = pcall(function()
+				return game.Players:GetHumanoidDescriptionFromUserId(LocalPlayer.UserId)
+			end)
+			if ok and orig then
+				pcall(function() humanoid:ApplyDescription(orig) end)
+			end
+		end
+
+		-- 4. Restore HipHeight + Restart Default Idle Animation
+		if default_avatar_state and default_avatar_state.hip_height then
+			humanoid.HipHeight = default_avatar_state.hip_height
+		end
+		humanoid:ChangeState(Enum.HumanoidStateType.Landed)
+
+		local animateScript = char:FindFirstChild("Animate")
+		if animateScript then
+			animateScript.Disabled = false
+		end
+	end
+
+	default_avatar_state = {
+		captured = false,
+		char_ref = nil,
+		is_r6 = false,
+		head_is_meshpart = true,
+		head_mesh_id = "rbxasset://avatar/heads/head.mesh",
+		head_texture_id = "",
+		head_mesh_type = nil,
+		head_mesh_part_clone = nil,
+		head_transparency = 0,
+		head_size = nil,
+		head_orig_size = nil,
+		head_mesh_scale = nil,
+		head_attachments = nil,
+		head_attachment_origins = nil,
+		head_extra_instances = nil,
+		has_face_decal = true,
+		face_name = "face",
+		face_texture = "rbxasset://textures/face.png",
+		face_transparency = 0,
+		face_color3 = Color3.new(1, 1, 1),
+		hip_height = nil,
+		scales = nil,
+		body_colors = nil,
+		shirt_template = nil,
+		pants_template = nil,
+		tshirt_graphic = nil,
+		accessories = nil,
+		limbs = nil,
+		r6_character_meshes = nil,
+		motors = nil,
+		animations = {
+			idle = {
+				{ name = "Animation1", id = "http://www.roblox.com/asset/?id=507766388" },
+				{ name = "Animation2", id = "http://www.roblox.com/asset/?id=507766666" }
+			},
+			walk = {
+				{ name = "WalkAnim", id = "http://www.roblox.com/asset/?id=913402848" }
+			},
+			run = {
+				{ name = "RunAnim", id = "http://www.roblox.com/asset/?id=913376220" }
+			},
+			jump = {
+				{ name = "JumpAnim", id = "http://www.roblox.com/asset/?id=507765000" }
+			},
+			fall = {
+				{ name = "FallAnim", id = "http://www.roblox.com/asset/?id=507767968" }
+			},
+			climb = {
+				{ name = "ClimbAnim", id = "http://www.roblox.com/asset/?id=507765644" }
+			},
+			swim = {
+				{ name = "Swim", id = "http://www.roblox.com/asset/?id=913384386" }
+			},
+		}
+	}
+
+	snapshot_default_avatar = function(char)
+		if not char then return end
+		if default_avatar_state.captured and default_avatar_state.char_ref == char then
+			return
+		end
+
+		default_avatar_state.is_r6 = is_r6_character(char)
+
+		local humanoid = char:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			default_avatar_state.hip_height = humanoid.HipHeight
+			default_avatar_state.scales = {}
+			local scaleNames = {
+				"BodyHeightScale", "BodyWidthScale", "BodyDepthScale",
+				"HeadScale", "BodyTypeScale", "BodyProportionScale"
+			}
+			for _, sName in ipairs(scaleNames) do
+				local sv = humanoid:FindFirstChild(sName)
+				if sv and sv:IsA("NumberValue") then
+					default_avatar_state.scales[sName] = sv.Value
+				end
+			end
+		end
+
+		-- 1. Snapshot BodyColors
+		local bc = char:FindFirstChildOfClass("BodyColors")
+		if bc then
+			default_avatar_state.body_colors = {
+				HeadColor3 = bc.HeadColor3,
+				TorsoColor3 = bc.TorsoColor3,
+				LeftArmColor3 = bc.LeftArmColor3,
+				RightArmColor3 = bc.RightArmColor3,
+				LeftLegColor3 = bc.LeftLegColor3,
+				RightLegColor3 = bc.RightLegColor3,
+			}
+		end
+
+		-- 2. Snapshot Clothing
+		local shirt = char:FindFirstChildOfClass("Shirt")
+		default_avatar_state.shirt_template = (shirt and shirt.ShirtTemplate ~= "" and shirt.ShirtTemplate) or nil
+
+		local pants = char:FindFirstChildOfClass("Pants")
+		default_avatar_state.pants_template = (pants and pants.PantsTemplate ~= "" and pants.PantsTemplate) or nil
+
+		local tshirt = char:FindFirstChildOfClass("ShirtGraphic")
+		default_avatar_state.tshirt_graphic = (tshirt and tshirt.Graphic ~= "" and tshirt.Graphic) or nil
+
+		-- 3. Snapshot Original Accessories & R6 CharacterMeshes
+		if default_avatar_state.accessories then
+			for _, oldAcc in ipairs(default_avatar_state.accessories) do
+				safe_destroy_item(oldAcc)
+			end
+		end
+		default_avatar_state.accessories = {}
+
+		if default_avatar_state.r6_character_meshes then
+			for _, oldCm in ipairs(default_avatar_state.r6_character_meshes) do
+				safe_destroy_item(oldCm)
+			end
+		end
+		default_avatar_state.r6_character_meshes = {}
+
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Accessory") then
+				pcall(function()
+					item.Archivable = true
+					local clonedAcc = item:Clone()
+					if clonedAcc then
+						table.insert(default_avatar_state.accessories, clonedAcc)
+					end
+				end)
+			elseif item:IsA("CharacterMesh") then
+				pcall(function()
+					item.Archivable = true
+					local clonedCm = item:Clone()
+					if clonedCm then
+						table.insert(default_avatar_state.r6_character_meshes, clonedCm)
+					end
+				end)
+			end
+		end
+
+		-- 4. Snapshot Head & Face Decal (Supports both R15 MeshPart and R6 Part+SpecialMesh)
+		local head = char:FindFirstChild("Head")
+		if head then
+			default_avatar_state.head_transparency = head.Transparency
+			default_avatar_state.head_size = head.Size
+			local origH = head:FindFirstChild("OriginalSize")
+			default_avatar_state.head_orig_size = (origH and origH:IsA("Vector3Value") and origH.Value) or head.Size
+
+			local hAtts = {}
+			local hAttOrigins = {}
+			for _, a in ipairs(head:GetChildren()) do
+				if a:IsA("Attachment") then
+					hAtts[a.Name] = a.CFrame
+					local op = a:FindFirstChild("OriginalPosition")
+					hAttOrigins[a.Name] = (op and op:IsA("Vector3Value") and op.Value) or a.CFrame.Position
+				end
+			end
+			default_avatar_state.head_attachments = hAtts
+			default_avatar_state.head_attachment_origins = hAttOrigins
+
+			-- Lưu bản sao của FaceControls, SurfaceAppearance, WrapTarget trên Head (KHÔNG XÓA CHÚNG!)
+			if default_avatar_state.head_extra_instances then
+				for _, oldInst in ipairs(default_avatar_state.head_extra_instances) do
+					safe_destroy_item(oldInst)
+				end
+			end
+			default_avatar_state.head_extra_instances = {}
+			for _, ch in ipairs(head:GetChildren()) do
+				if ch:IsA("FaceControls") or ch:IsA("SurfaceAppearance") or ch:IsA("WrapTarget") then
+					pcall(function()
+						ch.Archivable = true
+						local clonedExtra = ch:Clone()
+						if clonedExtra then
+							table.insert(default_avatar_state.head_extra_instances, clonedExtra)
+						end
+					end)
+				end
+			end
+
+			if head:IsA("MeshPart") then
+				default_avatar_state.head_is_meshpart = true
+				default_avatar_state.head_mesh_id = head.MeshId
+				default_avatar_state.head_texture_id = head.TextureID
+				pcall(function()
+					if default_avatar_state.head_mesh_part_clone then
+						safe_destroy_item(default_avatar_state.head_mesh_part_clone)
+					end
+					head.Archivable = true
+					local cl = head:Clone()
+					if cl then
+						default_avatar_state.head_mesh_part_clone = cl
+					end
+				end)
+			else
+				default_avatar_state.head_is_meshpart = false
+				local sm = head:FindFirstChildOfClass("SpecialMesh")
+				if sm then
+					default_avatar_state.head_mesh_type = sm.MeshType
+					default_avatar_state.head_mesh_id = sm.MeshId
+					default_avatar_state.head_texture_id = sm.TextureId
+					default_avatar_state.head_mesh_scale = sm.Scale
+				end
+			end
+
+			local f = head:FindFirstChild("face") or head:FindFirstChild("Face") or head:FindFirstChildOfClass("Decal")
+			if f and f:IsA("Decal") and f.Texture ~= "" then
+				default_avatar_state.has_face_decal = true
+				default_avatar_state.face_name = f.Name
+				default_avatar_state.face_texture = f.Texture
+				default_avatar_state.face_transparency = f.Transparency
+				default_avatar_state.face_color3 = f.Color3
+			else
+				default_avatar_state.has_face_decal = false
+				default_avatar_state.face_texture = nil
+			end
+		end
+
+		-- 5. Snapshot All Limbs (14 R15 MeshParts AND 5 R6 BaseParts + Lưu trữ WrapTarget)
+		local limbNames = {
+			"UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+			"RightUpperArm", "RightLowerArm", "RightHand",
+			"LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+			"RightUpperLeg", "RightLowerLeg", "RightFoot",
+			"Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"
+		}
+		if default_avatar_state.limbs then
+			for _, oldLimb in pairs(default_avatar_state.limbs) do
+				if oldLimb and oldLimb.meshClone then
+					safe_destroy_item(oldLimb.meshClone)
+				end
+				if oldLimb and oldLimb.wrapTargetClone then
+					safe_destroy_item(oldLimb.wrapTargetClone)
+				end
+			end
+		end
+		default_avatar_state.limbs = {}
+		for _, name in ipairs(limbNames) do
+			local p = char:FindFirstChild(name)
+			if p and p:IsA("BasePart") then
+				local atts = {}
+				local attOrigins = {}
+				for _, a in ipairs(p:GetChildren()) do
+					if a:IsA("Attachment") then
+						atts[a.Name] = a.CFrame
+						local op = a:FindFirstChild("OriginalPosition")
+						attOrigins[a.Name] = (op and op:IsA("Vector3Value") and op.Value) or a.CFrame.Position
+					end
+				end
+				local origS = p:FindFirstChild("OriginalSize")
+				local meshClone = nil
+				local wrapTargetClone = nil
+				if p:IsA("MeshPart") then
+					pcall(function()
+						p.Archivable = true
+						meshClone = p:Clone()
+					end)
+					local wt = p:FindFirstChildOfClass("WrapTarget")
+					if wt then
+						pcall(function()
+							wt.Archivable = true
+							wrapTargetClone = wt:Clone()
+						end)
+					end
+				end
+				default_avatar_state.limbs[name] = {
+					meshId = p:IsA("MeshPart") and p.MeshId or "",
+					textureId = p:IsA("MeshPart") and p.TextureID or "",
+					meshClone = meshClone,
+					wrapTargetClone = wrapTargetClone, -- [FIX]: Lưu bản sao WrapTarget gốc
+					size = p.Size,
+					origSize = (origS and origS:IsA("Vector3Value") and origS.Value) or p.Size,
+					transparency = p.Transparency,
+					attachments = atts,
+					attachmentOrigins = attOrigins,
+				}
+			end
+		end
+
+		-- 6. Snapshot All Motor6D C0 & C1 (Both R15 and R6)
+		default_avatar_state.motors = {}
+		for _, m in ipairs(char:GetDescendants()) do
+			if m:IsA("Motor6D") and m.Parent then
+				default_avatar_state.motors[m.Parent.Name .. "." .. m.Name] = {
+					C0 = m.C0,
+					C1 = m.C1,
+					Part0 = m.Part0,
+					Part1 = m.Part1,
+				}
+			end
+		end
+
+		-- 7. Snapshot Default Animations
+		local animate = char:FindFirstChild("Animate")
+		if animate then
+			for slotName, _ in pairs(default_avatar_state.animations) do
+				local slot = animate:FindFirstChild(slotName)
+				if slot then
+					local list = {}
+					for _, a in ipairs(slot:GetChildren()) do
+						if a:IsA("Animation") and a.AnimationId ~= "" then
+							table.insert(list, { name = a.Name, id = a.AnimationId })
+						end
+					end
+					if #list > 0 then
+						default_avatar_state.animations[slotName] = list
+					end
+				end
+			end
+		end
+
+		default_avatar_state.char_ref = char
+		default_avatar_state.captured = true
+	end
+
+	-- [FIX MẤT FACE KHI EXECUTE]: Chỉ gọi snapshot_default_avatar để lưu trạng thái, TUYỆT ĐỐI KHÔNG XÓA INSTANCE TRÊN HEAD!
+	if LocalPlayer and LocalPlayer.Character then
+		pcall(function()
+			snapshot_default_avatar(LocalPlayer.Character)
+		end)
+	end
+
+	setRigAttachment = function(part, attName, cf, origPosVec)
+		if not part or not attName or not cf then return end
+		local a = part:FindFirstChild(attName)
+		if not a then
+			a = Instance.new("Attachment")
+			a.Name = attName
+			a.Parent = part
+		end
+		a.CFrame = cf
+		local op = a:FindFirstChild("OriginalPosition")
+		if not op then
+			op = Instance.new("Vector3Value")
+			op.Name = "OriginalPosition"
+			op.Parent = a
+		end
+		op.Value = origPosVec or cf.Position
+	end
+
+	-- Complete R15 Motor6D -> RigAttachment Mapping Table
+	local MOTOR_TO_RIG_ATTACHMENT = {
+		Root          = "RootRigAttachment",
+		Waist         = "WaistRigAttachment",
+		Neck          = "NeckRigAttachment",
+		LeftShoulder  = "LeftShoulderRigAttachment",
+		LeftElbow     = "LeftElbowRigAttachment",
+		LeftWrist     = "LeftWristRigAttachment",
+		RightShoulder = "RightShoulderRigAttachment",
+		RightElbow    = "RightElbowRigAttachment",
+		RightWrist    = "RightWristRigAttachment",
+		LeftHip       = "LeftHipRigAttachment",
+		LeftKnee      = "LeftKneeRigAttachment",
+		LeftAnkle     = "LeftAnkleRigAttachment",
+		RightHip      = "RightHipRigAttachment",
+		RightKnee     = "RightKneeRigAttachment",
+		RightAnkle    = "RightAnkleRigAttachment",
+	}
+
+	-- Seamless Joint Alignment Engine (Eliminates segmented/detached arms & hip/leg gaps on R15 and R6)
+	align_joints = function(character, source_char)
+		if not character then return end
+
+		-- R6 Rig Handling: Preserve standard R6 Motor6Ds or copy from R6 source_char
+		if is_r6_character(character) then
+			local srcIsR6 = source_char and is_r6_character(source_char)
+			for _, motor in ipairs(character:GetDescendants()) do
+				if motor:IsA("Motor6D") and motor.Parent then
+					if srcIsR6 then
+						local srcParent = source_char:FindFirstChild(motor.Parent.Name)
+						local srcMotor = srcParent and srcParent:FindFirstChild(motor.Name)
+						if srcMotor and srcMotor:IsA("Motor6D") then
+							motor.C0 = srcMotor.C0
+							motor.C1 = srcMotor.C1
+						end
+					elseif default_avatar_state.motors then
+						local savedM = default_avatar_state.motors[motor.Parent.Name .. "." .. motor.Name]
+						if savedM then
+							motor.C0 = savedM.C0
+							motor.C1 = savedM.C1
+						end
+					end
+				end
+			end
+			return
+		end
+
+		-- R15 Rig Handling
+		local srcIsR15 = source_char and not is_r6_character(source_char)
+		local isCustomActive = (flags and flags["custom_character"] and active_custom_desc ~= nil) or srcIsR15
+
+		if not isCustomActive then
+			if default_avatar_state and default_avatar_state.motors then
+				for _, motor in ipairs(character:GetDescendants()) do
+					if motor:IsA("Motor6D") and motor.Parent then
+						local savedM = default_avatar_state.motors[motor.Parent.Name .. "." .. motor.Name]
+						if savedM then
+							motor.C0 = savedM.C0
+							motor.C1 = savedM.C1
+						end
+					end
+				end
+			end
+			return
+		end
+
+		for _, motor in ipairs(character:GetDescendants()) do
+			if motor:IsA("Motor6D") and motor.Part0 and motor.Part1 then
+				local attName = MOTOR_TO_RIG_ATTACHMENT[motor.Name] or (motor.Name .. "RigAttachment")
+				local att0 = motor.Part0:FindFirstChild(attName)
+				local att1 = motor.Part1:FindFirstChild(attName)
+
+				-- 1. If copying directly from an R15 character in Workspace, copy exact Motor6D C0 & C1
+				local srcMotor = nil
+				if srcIsR15 and motor.Parent then
+					local srcParentPart = source_char:FindFirstChild(motor.Parent.Name)
+					if srcParentPart then
+						srcMotor = srcParentPart:FindFirstChild(motor.Name)
+					end
+				end
+
+				if srcMotor and srcMotor:IsA("Motor6D") then
+					motor.C0 = srcMotor.C0
+					motor.C1 = srcMotor.C1
+					if att0 then setRigAttachment(motor.Part0, attName, srcMotor.C0, srcMotor.C0.Position) end
+					if att1 then setRigAttachment(motor.Part1, attName, srcMotor.C1, srcMotor.C1.Position) end
+				elseif att0 and att1 then
+					motor.C0 = att0.CFrame
+					motor.C1 = att1.CFrame
+				elseif default_avatar_state.motors and motor.Parent and default_avatar_state.motors[motor.Parent.Name .. "." .. motor.Name] then
+					local savedM = default_avatar_state.motors[motor.Parent.Name .. "." .. motor.Name]
+					motor.C0 = savedM.C0
+					motor.C1 = savedM.C1
+				else
+					-- Standard R15 joint fallback to prevent limb detachment on custom mod packages
+					local p0Size = motor.Part0.Size
+					local p1Size = motor.Part1.Size
+					if motor.Name:find("Shoulder") then
+						local sign = motor.Name:find("Left") and -1 or 1
+						motor.C0 = CFrame.new(sign * (p0Size.X * 0.5), p0Size.Y * 0.25, 0)
+						motor.C1 = CFrame.new(0, p1Size.Y * 0.5, 0)
+					elseif motor.Name:find("Elbow") or motor.Name:find("Wrist") then
+						motor.C0 = CFrame.new(0, -p0Size.Y * 0.5, 0)
+						motor.C1 = CFrame.new(0, p1Size.Y * 0.5, 0)
+					elseif motor.Name:find("Hip") then
+						local sign = motor.Name:find("Left") and -1 or 1
+						motor.C0 = CFrame.new(sign * (p0Size.X * 0.25), -p0Size.Y * 0.5, 0)
+						motor.C1 = CFrame.new(0, p1Size.Y * 0.5, 0)
+					elseif motor.Name:find("Knee") or motor.Name:find("Ankle") then
+						motor.C0 = CFrame.new(0, -p0Size.Y * 0.5, 0)
+						motor.C1 = CFrame.new(0, p1Size.Y * 0.5, 0)
+					elseif motor.Name == "Neck" then
+						motor.C0 = CFrame.new(0, p0Size.Y * 0.5, 0)
+						motor.C1 = CFrame.new(0, -p1Size.Y * 0.5, 0)
+					elseif motor.Name == "Waist" then
+						motor.C0 = CFrame.new(0, p0Size.Y * 0.5, 0)
+						motor.C1 = CFrame.new(0, -p1Size.Y * 0.5, 0)
+					end
+				end
+			end
+		end
+	end
+
+	apply_v2uni_korblox = function(target_char)
+		local c = target_char or (LocalPlayer and LocalPlayer.Character)
+		if not c then return end
+		local right_upper_leg = c:FindFirstChild("RightUpperLeg")
+		local right_lower_leg = c:FindFirstChild("RightLowerLeg")
+		local right_foot = c:FindFirstChild("RightFoot")
+		local left_upper_leg = c:FindFirstChild("LeftUpperLeg")
+		local left_lower_leg = c:FindFirstChild("LeftLowerLeg")
+		local left_foot = c:FindFirstChild("LeftFoot")
+
+		if not right_upper_leg or not right_lower_leg or not right_foot then
+			local r6_rl = c:FindFirstChild("Right Leg")
+			if r6_rl then
+				for _, ch in ipairs(c:GetChildren()) do
+					if ch:IsA("CharacterMesh") and ch.BodyPart == Enum.BodyPart.RightLeg and ch.Name ~= "KorbloxCharacterMesh" then
+						safe_destroy_item(ch)
+					end
+				end
+				local cm = c:FindFirstChild("KorbloxCharacterMesh") or Instance.new("CharacterMesh")
+				cm.Name = "KorbloxCharacterMesh"
+				cm.BodyPart = Enum.BodyPart.RightLeg
+				cm.MeshId = 101851696
+				cm.OverlayTextureId = 902843398
+				cm.Parent = c
+			end
+			return
+		end
+
+		-- Snapshot pre-Korblox right leg state if not already captured
+		if not pre_korblox_leg_state then
+			local function snap_leg(part)
+				local atts = {}
+				for _, a in ipairs(part:GetChildren()) do
+					if a:IsA("Attachment") then atts[a.Name] = a.CFrame end
+				end
+				local origS = part:FindFirstChild("OriginalSize")
+				return {
+					meshId = part.MeshId,
+					textureId = part.TextureID,
+					size = part.Size,
+					origSize = (origS and origS:IsA("Vector3Value") and origS.Value) or part.Size,
+					transparency = part.Transparency,
+					attachments = atts,
+				}
+			end
+			pre_korblox_leg_state = {
+				RightUpperLeg = snap_leg(right_upper_leg),
+				RightLowerLeg = snap_leg(right_lower_leg),
+				RightFoot = snap_leg(right_foot),
+			}
+		end
+
+		right_upper_leg.TextureID = "rbxassetid://902843398"
+		right_upper_leg.MeshId = "rbxassetid://9598310133"
+		right_upper_leg.Transparency = 0
+		right_upper_leg.CanCollide = false
+
+		right_lower_leg.MeshId = "rbxassetid://9598310138"
+		right_lower_leg.TextureID = "rbxassetid://902843398"
+		right_lower_leg.Transparency = 1
+		right_lower_leg.CanCollide = false
+
+		right_foot.MeshId = "rbxassetid://9598310128"
+		right_foot.TextureID = "rbxassetid://902843398"
+		right_foot.Transparency = 1
+		right_foot.CanCollide = false
+
+		local base_rul_x, base_rul_y, base_rul_z = 0.314232, 0.862200, 0.390550
+		local base_rll_x, base_rll_y, base_rll_z = 0.350067, 0.596516, 0.299322
+		local base_rf_x,  base_rf_y,  base_rf_z  = 0.263557, 0.263558, 0.263558
+
+		local total_left_leg_h = 2.716
+		if left_upper_leg and left_lower_leg and left_foot then
+			total_left_leg_h = left_upper_leg.Size.Y + left_lower_leg.Size.Y + left_foot.Size.Y
+		elseif left_upper_leg then
+			total_left_leg_h = left_upper_leg.Size.Y * 2.2
+		end
+
+		local scaleFactor = math.clamp(total_left_leg_h / 2.716, 0.78, 0.96)
+
+		right_upper_leg.Size = Vector3.new(base_rul_x * scaleFactor, base_rul_y * scaleFactor, base_rul_z * scaleFactor)
+		right_lower_leg.Size = Vector3.new(base_rll_x * scaleFactor, base_rll_y * scaleFactor, base_rll_z * scaleFactor)
+		right_foot.Size = Vector3.new(base_rf_x * scaleFactor, base_rf_y * scaleFactor, base_rf_z * scaleFactor)
+
+		local origRul = right_upper_leg:FindFirstChild("OriginalSize")
+		if origRul and origRul:IsA("Vector3Value") then origRul.Value = right_upper_leg.Size end
+		local origRll = right_lower_leg:FindFirstChild("OriginalSize")
+		if origRll and origRll:IsA("Vector3Value") then origRll.Value = right_lower_leg.Size end
+		local origRf = right_foot:FindFirstChild("OriginalSize")
+		if origRf and origRf:IsA("Vector3Value") then origRf.Value = right_foot.Size end
+
+		setRigAttachment(right_upper_leg, "RightHipRigAttachment", CFrame.new(0.018765986 * scaleFactor, 0.241751954 * scaleFactor, 0.0299788769 * scaleFactor))
+		setRigAttachment(right_upper_leg, "RightKneeRigAttachment", CFrame.new(0.116765976 * scaleFactor, -0.703246176 * scaleFactor, -0.107915573 * scaleFactor))
+
+		setRigAttachment(right_lower_leg, "RightKneeRigAttachment", CFrame.new(0.0102564692 * scaleFactor, 0.264691859 * scaleFactor, -0.0670935661 * scaleFactor))
+		setRigAttachment(right_lower_leg, "RightAnkleRigAttachment", CFrame.new(0.0102564692 * scaleFactor, -0.66163975 * scaleFactor, 0.059778627 * scaleFactor))
+
+		setRigAttachment(right_foot, "RightAnkleRigAttachment", CFrame.new(5.96046448e-08 * scaleFactor, 0, -1.92848966e-05 * scaleFactor))
+		setRigAttachment(right_foot, "RightFootAttachment", CFrame.new(5.96046448e-08 * scaleFactor, -0.251945049 * scaleFactor, -0.000109526329 * scaleFactor))
+
+		local rightLegMotors = { "RightHip", "RightKnee", "RightAnkle" }
+		for _, mName in ipairs(rightLegMotors) do
+			for _, m in ipairs(c:GetDescendants()) do
+				if m:IsA("Motor6D") and m.Name == mName and m.Part0 and m.Part1 then
+					local attName = MOTOR_TO_RIG_ATTACHMENT[m.Name] or (m.Name .. "RigAttachment")
+					local a0 = m.Part0:FindFirstChild(attName)
+					local a1 = m.Part1:FindFirstChild(attName)
+					if a0 and a1 then
+						m.C0 = a0.CFrame
+						m.C1 = a1.CFrame
+					end
+				end
+			end
+		end
+
+		for _, acc in ipairs(c:GetChildren()) do
+			if acc:IsA("Accessory") then
+				local handle = acc:FindFirstChild("Handle")
+				if handle then
+					local att = handle:FindFirstChild("RightFootAttachment") or handle:FindFirstChild("RightAnkleRigAttachment")
+					if att then
+						hidden_right_foot_accs[handle] = handle.Transparency
+						handle.Transparency = 1
+						for _, ch in ipairs(handle:GetDescendants()) do
+							if ch:IsA("BasePart") or ch:IsA("Decal") then
+								hidden_right_foot_accs[ch] = ch.Transparency
+								ch.Transparency = 1
+							end
+						end
+					end
+				end
+			end
+		end
+
+		local hum = c:FindFirstChildOfClass("Humanoid")
+		local hrp_obj = c:FindFirstChild("HumanoidRootPart")
+		local lFoot_obj = c:FindFirstChild("LeftFoot")
+		if hum and hrp_obj and lFoot_obj then
+			local hrpBottomY = hrp_obj.Position.Y - (hrp_obj.Size.Y * 0.5)
+			local footBottomY = lFoot_obj.Position.Y - (lFoot_obj.Size.Y * 0.5)
+			local calcHip = hrpBottomY - footBottomY
+			if calcHip >= 1.5 and calcHip <= 2.4 then
+				hum.HipHeight = calcHip
+			end
+			hum:ChangeState(Enum.HumanoidStateType.Landed)
+		end
+	end
+
+	revert_v2uni_korblox = function(target_char)
+		local c = target_char or (LocalPlayer and LocalPlayer.Character)
+		if not c then return end
+		local cm = c:FindFirstChild("KorbloxCharacterMesh")
+		if not pre_korblox_leg_state and not cm and not (flags and flags["misc_korblox"]) then
+			return
+		end
+		if cm then safe_destroy_item(cm) end
+
+		local legParts = { "RightUpperLeg", "RightLowerLeg", "RightFoot" }
+		for _, partName in ipairs(legParts) do
+			local charPart = c:FindFirstChild(partName)
+			local savedLimb = (pre_korblox_leg_state and pre_korblox_leg_state[partName])
+				or (default_avatar_state and default_avatar_state.limbs and default_avatar_state.limbs[partName])
+			if charPart and charPart:IsA("MeshPart") and savedLimb then
+				if savedLimb.meshClone then
+					pcall(function() charPart:ApplyMesh(savedLimb.meshClone) end)
+				end
+				charPart.MeshId = savedLimb.meshId or ""
+				charPart.TextureID = savedLimb.textureId or ""
+				if savedLimb.size then
+					charPart.Size = savedLimb.size
+				end
+				if savedLimb.origSize then
+					local orig = charPart:FindFirstChild("OriginalSize")
+					if orig and orig:IsA("Vector3Value") then
+						orig.Value = savedLimb.origSize
+					end
+				end
+				if savedLimb.attachments then
+					for attName, cf in pairs(savedLimb.attachments) do
+						local origP = (savedLimb.attachmentOrigins and savedLimb.attachmentOrigins[attName]) or cf.Position
+						setRigAttachment(charPart, attName, cf, origP)
+					end
+				end
+				charPart.Transparency = savedLimb.transparency or 0
+			end
+		end
+		pre_korblox_leg_state = nil
+
+		for inst, oldTrans in pairs(hidden_right_foot_accs) do
+			if inst and inst.Parent then
+				pcall(function() inst.Transparency = (oldTrans ~= 1 and oldTrans) or 0 end)
+			end
+		end
+		hidden_right_foot_accs = {}
+
+		local rightLegMotors = { "RightHip", "RightKnee", "RightAnkle" }
+		for _, mName in ipairs(rightLegMotors) do
+			for _, m in ipairs(c:GetDescendants()) do
+				if m:IsA("Motor6D") and m.Name == mName and m.Part0 and m.Part1 then
+					if default_avatar_state and default_avatar_state.motors and m.Parent then
+						local savedM = default_avatar_state.motors[m.Parent.Name .. "." .. m.Name]
+						if savedM then
+							m.C0 = savedM.C0
+							m.C1 = savedM.C1
+						end
+					else
+						local attName = MOTOR_TO_RIG_ATTACHMENT[m.Name] or (m.Name .. "RigAttachment")
+						local a0 = m.Part0:FindFirstChild(attName)
+						local a1 = m.Part1:FindFirstChild(attName)
+						if a0 and a1 then
+							m.C0 = a0.CFrame
+							m.C1 = a1.CFrame
+						end
+					end
+				end
+			end
+		end
+	end
+
+	active_action_tracks = {}
+	do
+	-- [1] BANG ANH XA TUONG THICH R6 <-> R15 & DEFAULT PART (DUNG CHO AVATAR COPIER & WELDING)
+	local R15_TO_R6_PART_MAP = {
+		["UpperTorso"] = "Torso",
+		["LowerTorso"] = "Torso",
+		["LeftUpperArm"] = "Left Arm",
+		["LeftLowerArm"] = "Left Arm",
+		["LeftHand"] = "Left Arm",
+		["RightUpperArm"] = "Right Arm",
+		["RightLowerArm"] = "Right Arm",
+		["RightHand"] = "Right Arm",
+		["LeftUpperLeg"] = "Left Leg",
+		["LeftLowerLeg"] = "Left Leg",
+		["LeftFoot"] = "Left Leg",
+		["RightUpperLeg"] = "Right Leg",
+		["RightLowerLeg"] = "Right Leg",
+		["RightFoot"] = "Right Leg",
+	}
+
+	local R6_TO_R15_PART_MAP = {
+		["Torso"] = "UpperTorso",
+		["Left Arm"] = "LeftUpperArm",
+		["Right Arm"] = "RightUpperArm",
+		["Left Leg"] = "LeftUpperLeg",
+		["Right Leg"] = "RightUpperLeg",
+	}
+
+	-- R15 Attachment Name -> R6 Part & CFrame Offset Table (When R6 character lacks R15-only attachments)
+	local ATTACHMENT_TO_R6_FALLBACK = {
+		HatAttachment            = { part = "Head",      cf = CFrame.new(0, 0.6, 0) },
+		HairAttachment           = { part = "Head",      cf = CFrame.new(0, 0.6, 0) },
+		FaceFrontAttachment      = { part = "Head",      cf = CFrame.new(0, 0, -0.6) },
+		FaceCenterAttachment     = { part = "Head",      cf = CFrame.new(0, 0, 0) },
+		NeckAttachment           = { part = "Torso",     cf = CFrame.new(0, 1, 0) },
+		BodyFrontAttachment      = { part = "Torso",     cf = CFrame.new(0, 0, -0.5) },
+		BodyBackAttachment       = { part = "Torso",     cf = CFrame.new(0, 0, 0.5) },
+		LeftCollarAttachment     = { part = "Torso",     cf = CFrame.new(-1, 1, 0) },
+		RightCollarAttachment    = { part = "Torso",     cf = CFrame.new(1, 1, 0) },
+		WaistFrontAttachment     = { part = "Torso",     cf = CFrame.new(0, -1, -0.5) },
+		WaistBackAttachment      = { part = "Torso",     cf = CFrame.new(0, -1, 0.5) },
+		WaistCenterAttachment    = { part = "Torso",     cf = CFrame.new(0, -1, 0) },
+		LeftShoulderAttachment   = { part = "Left Arm",  cf = CFrame.new(0, 1, 0) },
+		LeftGripAttachment       = { part = "Left Arm",  cf = CFrame.new(0, -1, 0) },
+		RightShoulderAttachment  = { part = "Right Arm", cf = CFrame.new(0, 1, 0) },
+		RightGripAttachment      = { part = "Right Arm", cf = CFrame.new(0, -1, 0) },
+		LeftFootAttachment       = { part = "Left Leg",  cf = CFrame.new(0, -1, 0) },
+		RightFootAttachment      = { part = "Right Leg", cf = CFrame.new(0, -1, 0) },
+	}
+
+	-- Standard R6 Modern Attachments Layout (Exact CFrame offsets matching Roblox C++ Engine & Catalog)
+	local R6_MODERN_ATTACHMENTS = {
+		["Torso"] = {
+			NeckAttachment        = CFrame.new(0, 1, 0),
+			BodyFrontAttachment   = CFrame.new(0, 0, -0.5),
+			BodyBackAttachment    = CFrame.new(0, 0, 0.5),
+			LeftCollarAttachment  = CFrame.new(-1, 1, 0),
+			RightCollarAttachment = CFrame.new(1, 1, 0),
+			WaistFrontAttachment  = CFrame.new(0, -1, -0.5),
+			WaistCenterAttachment = CFrame.new(0, -1, 0),
+			WaistBackAttachment   = CFrame.new(0, -1, 0.5),
+		},
+		["Left Arm"] = {
+			LeftShoulderAttachment = CFrame.new(0, 1, 0),
+			LeftGripAttachment     = CFrame.new(0, -1, 0),
+		},
+		["Right Arm"] = {
+			RightShoulderAttachment = CFrame.new(0, 1, 0),
+			RightGripAttachment    = CFrame.new(0, -1, 0),
+		},
+		["Left Leg"] = {
+			LeftFootAttachment = CFrame.new(0, -1, 0),
+		},
+		["Right Leg"] = {
+			RightFootAttachment = CFrame.new(0, -1, 0),
+		},
+		["Head"] = {
+			HairAttachment       = CFrame.new(0, 0.6, 0),
+			HatAttachment        = CFrame.new(0, 0.6, 0),
+			FaceFrontAttachment  = CFrame.new(0, 0, -0.6),
+			FaceCenterAttachment = CFrame.new(0, 0, 0),
+		},
+		["HumanoidRootPart"] = {
+			RootAttachment = CFrame.new(0, 0, 0),
+		},
+	}
+
+	local function ensure_r6_modern_attachments(char)
+		if not char then return end
+		for partName, attList in pairs(R6_MODERN_ATTACHMENTS) do
+			local part = char:FindFirstChild(partName)
+			if part and part:IsA("BasePart") then
+				for attName, cf in pairs(attList) do
+					local existingAtt = part:FindFirstChild(attName)
+					if not existingAtt then
+						setRigAttachment(part, attName, cf, cf.Position)
+					end
+				end
+			end
+		end
+	end
+
+	local ACCESSORY_TYPE_DEFAULT_PART = {
+		[Enum.AccessoryType.Hat] = "Head",
+		[Enum.AccessoryType.Hair] = "Head",
+		[Enum.AccessoryType.Face] = "Head",
+		[Enum.AccessoryType.Eyebrow] = "Head",
+		[Enum.AccessoryType.Eyelash] = "Head",
+		[Enum.AccessoryType.Neck] = "Head",
+		[Enum.AccessoryType.Shoulder] = "UpperTorso",
+		[Enum.AccessoryType.Front] = "UpperTorso",
+		[Enum.AccessoryType.Back] = "UpperTorso",
+		[Enum.AccessoryType.Waist] = "LowerTorso",
+	}
+
+	local function resolve_target_limb(char, sourcePartName)
+		if not char or not sourcePartName then return nil end
+		local direct = char:FindFirstChild(sourcePartName)
+		if direct and direct:IsA("BasePart") then return direct end
+
+		local r6Name = R15_TO_R6_PART_MAP[sourcePartName]
+		if r6Name then
+			local p = char:FindFirstChild(r6Name)
+			if p and p:IsA("BasePart") then return p end
+		end
+
+		local r15Name = R6_TO_R15_PART_MAP[sourcePartName]
+		if r15Name then
+			local p = char:FindFirstChild(r15Name)
+			if p and p:IsA("BasePart") then return p end
+		end
+
+		return char:FindFirstChild("Head")
+	end
+
+	-- =========================================================================
+	-- [2] ZERO-FPS-IMPACT LOCOMOTION ENGINE (SUPPORTS BOTH R15 & R6, NO HEARTBEAT)
+	-- =========================================================================
+	local active_action_loco_conn = nil
+	active_action_tracks = {}
+	local active_anim_instances = {}
+
+	stop_action_locomotion = function(target_char)
+		if active_action_loco_conn then
+			pcall(function() active_action_loco_conn:Disconnect() end)
+			active_action_loco_conn = nil
+		end
+		for _, t in pairs(active_action_tracks) do
+			pcall(function() t:Stop(0.15) end)
+		end
+		active_action_tracks = {}
+		for _, animInst in ipairs(active_anim_instances) do
+			safe_destroy_item(animInst)
+		end
+		active_anim_instances = {}
+
+		local char = target_char or (LocalPlayer and LocalPlayer.Character)
+		if char then
+			local animate = char:FindFirstChild("Animate")
+			if animate then
+				animate.Disabled = false
+				if default_avatar_state and default_avatar_state.captured and default_avatar_state.animations then
+					for slotName, animList in pairs(default_avatar_state.animations) do
+						local slot = animate:FindFirstChild(slotName)
+						if slot and type(animList) == "table" then
+							for _, savedAnim in ipairs(animList) do
+								local animObj = slot:FindFirstChild(savedAnim.name) or slot:FindFirstChildOfClass("Animation")
+								if animObj and animObj:IsA("Animation") and savedAnim.id then
+									animObj.AnimationId = savedAnim.id
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	getgenv()._NVL_StopLocomotion = stop_action_locomotion
+
+	start_action_locomotion = function(character, customAnimIds, sourceIsR6)
+		if flags["enable_animation"] == false or flags["custom_char_enable_animation"] == false then
+			stop_action_locomotion(character)
+			if character and character.Parent then
+				local anim = character:FindFirstChild("Animate")
+				if anim then anim.Disabled = false end
+			end
+			return
+		end
+		stop_action_locomotion(character)
+		if not character or not character.Parent then return end
+		local hum = character:FindFirstChildOfClass("Humanoid")
+		local hrp = character:FindFirstChild("HumanoidRootPart")
+		local animator = hum and hum:FindFirstChildOfClass("Animator")
+		if not hum or not hrp or not animator then return end
+
+		local charIsR6 = is_r6_character(character)
+		local ids = customAnimIds or {}
+
+		local runId, walkId, idleId, jumpId, fallId
+		if charIsR6 then
+			-- R6 uses 6-joint animations; only apply customAnimIds if they came from an R6 source
+			if sourceIsR6 then
+				runId  = ids.run  or "http://www.roblox.com/asset/?id=180426354"
+				walkId = ids.walk or runId
+				idleId = ids.idle or "http://www.roblox.com/asset/?id=180435571"
+				jumpId = ids.jump or "http://www.roblox.com/asset/?id=125750702"
+				fallId = ids.fall or "http://www.roblox.com/asset/?id=180436148"
+			else
+				runId  = "http://www.roblox.com/asset/?id=180426354"
+				walkId = "http://www.roblox.com/asset/?id=180426354"
+				idleId = "http://www.roblox.com/asset/?id=180435571"
+				jumpId = "http://www.roblox.com/asset/?id=125750702"
+				fallId = "http://www.roblox.com/asset/?id=180436148"
+			end
+		else
+			-- R15 animations
+			if sourceIsR6 then
+				runId  = "http://www.roblox.com/asset/?id=10921240218"
+				walkId = "http://www.roblox.com/asset/?id=10921240218"
+				idleId = "http://www.roblox.com/asset/?id=10921230744"
+				jumpId = "http://www.roblox.com/asset/?id=10921242013"
+				fallId = "http://www.roblox.com/asset/?id=10921241244"
+			else
+				runId  = ids.run  or "http://www.roblox.com/asset/?id=10921240218"
+				walkId = ids.walk or runId
+				idleId = ids.idle or "http://www.roblox.com/asset/?id=10921230744"
+				jumpId = ids.jump or "http://www.roblox.com/asset/?id=10921242013"
+				fallId = ids.fall or "http://www.roblox.com/asset/?id=10921241244"
+			end
+		end
+
+		hum.AutoRotate = true
+
+		-- Disable default CoreScript Animate to eliminate packet flood & Walk/Run desync (From NVLbackup.lua)
+		local animateScript = character:FindFirstChild("Animate")
+		if animateScript then
+			animateScript.Disabled = true
+		end
+
+		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+			if not (flags["misc_emote"] and current_track_instance and t == current_track_instance) then
+				pcall(function() t:Stop(0.15) end)
+			end
+		end
+
+		local function loadTrack(id, pri)
+			local a = Instance.new("Animation")
+			a.AnimationId = id
+			table.insert(active_anim_instances, a)
+			local trk = animator:LoadAnimation(a)
+			trk.Priority = pri or Enum.AnimationPriority.Action
+			return trk
+		end
+
+		active_action_tracks = {
+			idle = loadTrack(idleId, Enum.AnimationPriority.Action),
+			run = loadTrack(runId, Enum.AnimationPriority.Action),
+			jump = loadTrack(jumpId, Enum.AnimationPriority.Action2),
+			fall = loadTrack(fallId, Enum.AnimationPriority.Action),
+		}
+
+		active_action_tracks.idle.Looped = true
+		active_action_tracks.run.Looped = true
+		active_action_tracks.fall.Looped = true
+
+		local currentState = "none"
+		local function setState(newState)
+			if currentState == newState then return end
+			currentState = newState
+			local trks = active_action_tracks
+			if not trks or not trks.run then return end
+			if newState == "idle" then
+				trks.run:Stop(0.15)
+				trks.jump:Stop(0.1)
+				trks.fall:Stop(0.15)
+				if not (flags["misc_emote"] and current_track_instance and current_track_instance.IsPlaying) then
+					trks.idle:Play(0.15)
+				else
+					trks.idle:Stop(0.05)
+				end
+			elseif newState == "run" then
+				trks.idle:Stop(0.15)
+				trks.jump:Stop(0.1)
+				trks.fall:Stop(0.15)
+				trks.run:Play(0.15)
+			elseif newState == "jump" then
+				trks.idle:Stop(0.1)
+				trks.run:Stop(0.1)
+				trks.fall:Stop(0.1)
+				trks.jump:Play(0.05)
+			elseif newState == "fall" then
+				trks.idle:Stop(0.15)
+				trks.run:Stop(0.15)
+				trks.jump:Stop(0.1)
+				trks.fall:Play(0.15)
+			end
+		end
+
+		if not (flags["misc_emote"] and current_track_instance and current_track_instance.IsPlaying) then
+			setState("idle")
+		end
+
+		active_action_loco_conn = RunService.Heartbeat:Connect(function()
+			if not character or not character.Parent or not hum or hum.Health <= 0 or not hrp or not hrp.Parent then
+				stop_action_locomotion()
+				return
+			end
+
+			local floor = hum.FloorMaterial
+			local isGrounded = (floor ~= Enum.Material.Air)
+			local moveDirMag = hum.MoveDirection.Magnitude
+			local velMag = hrp.AssemblyLinearVelocity.Magnitude
+
+			if not isGrounded then
+				local vy = hrp.AssemblyLinearVelocity.Y
+				if vy > 2 then
+					setState("jump")
+				elseif vy < -2 then
+					setState("fall")
+				end
+			else
+				if moveDirMag > 0.05 or (velMag > 2 and moveDirMag > 0.01) then
+					setState("run")
+					local targetSpeed = math.clamp(hum.WalkSpeed / 16, 0.5, 3.0)
+					if active_action_tracks and active_action_tracks.run and math.abs(active_action_tracks.run.Speed - targetSpeed) > 0.01 then
+						active_action_tracks.run:AdjustSpeed(targetSpeed)
+					end
+				else
+					setState("idle")
+				end
+
+				-- If emote is active, continuously suppress idleTrack from causing bone oscillation
+				if flags["misc_emote"] and current_track_instance and current_track_instance.IsPlaying then
+					if active_action_tracks and active_action_tracks.idle and active_action_tracks.idle.IsPlaying then
+						active_action_tracks.idle:Stop(0.05)
+					end
+				end
+			end
+		end)
+	end
+
+	-- =========================================================================
+	-- [3] UPGRADED WELD_ACCESSORY_TO_CHAR (ISOLATED FROM TARGET, R6 & R15 READY)
+	-- =========================================================================
+	weld_accessory_to_char = function(accInst, char, head, accSpec, _unusedSourceChar)
+		if not accInst or not accInst:IsA("Accessory") or not char then return end
+		local handle = accInst:FindFirstChild("Handle")
+		if not handle or not handle:IsA("BasePart") then return end
+
+		-- 1. Purge ALL old Joints/Welds/Constraints/TouchTransmitters across the ENTIRE Accessory tree
+		-- Prevents cross-character physics tethering / teleporting to the inspected player!
+		for _, desc in ipairs(accInst:GetDescendants()) do
+			if desc:IsA("JointInstance")
+				or desc:IsA("WeldConstraint")
+				or desc:IsA("Constraint")
+				or desc:IsA("BodyMover")
+				or desc:IsA("TouchTransmitter")
+				or desc:IsA("Script")
+				or desc:IsA("LocalScript")
+			then
+				safe_destroy_item(desc)
+			end
+		end
+
+		for _, partDesc in ipairs(accInst:GetDescendants()) do
+			if partDesc:IsA("BasePart") then
+				partDesc.Anchored = false
+				partDesc.CanCollide = false
+				partDesc.CanTouch = false
+				partDesc.CanQuery = false
+				partDesc.Massless = true
+			end
+		end
+
+		-- 2. Apply Accessory Scale if specified in HumanoidDescription (Accessory Adjustment)
+		if accSpec and typeof(accSpec.Scale) == "Vector3" and accSpec.Scale ~= Vector3.one then
+			local sm = handle:FindFirstChildOfClass("SpecialMesh")
+			if sm then
+				sm.Scale = sm.Scale * accSpec.Scale
+			elseif handle:IsA("MeshPart") then
+				handle.Size = handle.Size * accSpec.Scale
+			end
+		end
+
+		-- 3. Find matching Attachment on character (supports both R15 and R6 with R6 fallback offsets)
+		local att = handle:FindFirstChildOfClass("Attachment")
+		local targetAtt = nil
+		local targetLimb = nil
+		local r6FallbackCF = nil
+
+		if att then
+			for _, part in ipairs(char:GetChildren()) do
+				if part:IsA("BasePart") then
+					local found = part:FindFirstChild(att.Name)
+					if found and found:IsA("Attachment") then
+						targetAtt = found
+						targetLimb = part
+						break
+					end
+				end
+			end
+			-- If character is R6 and missing a specific R15 attachment, resolve via ATTACHMENT_TO_R6_FALLBACK
+			if not targetAtt and ATTACHMENT_TO_R6_FALLBACK[att.Name] then
+				local fb = ATTACHMENT_TO_R6_FALLBACK[att.Name]
+				local fbLimb = resolve_target_limb(char, fb.part)
+				if fbLimb then
+					targetLimb = fbLimb
+					r6FallbackCF = fb.cf
+				end
+			end
+		end
+
+		local adjustmentCFrame = CFrame.identity
+		if accSpec then
+			local posOffset = (typeof(accSpec.Position) == "Vector3" and accSpec.Position) or Vector3.zero
+			local rotOffset = (typeof(accSpec.Rotation) == "Vector3" and accSpec.Rotation) or Vector3.zero
+			if posOffset ~= Vector3.zero or rotOffset ~= Vector3.zero then
+				adjustmentCFrame = CFrame.new(posOffset) * CFrame.Angles(
+					math.rad(rotOffset.X),
+					math.rad(rotOffset.Y),
+					math.rad(rotOffset.Z)
+				)
+			end
+		end
+
+		local weld = Instance.new("Weld")
+		weld.Name = "AccessoryWeld"
+		weld.Part0 = handle
+
+		if att and targetAtt and targetLimb then
+			local c0 = att.CFrame * adjustmentCFrame:Inverse()
+			local c1 = targetAtt.CFrame
+			handle.CFrame = targetLimb.CFrame * c1 * c0:Inverse()
+			weld.Part1 = targetLimb
+			weld.C0 = c0
+			weld.C1 = c1
+			weld.Parent = handle
+		elseif att and r6FallbackCF and targetLimb then
+			local c0 = att.CFrame * adjustmentCFrame:Inverse()
+			local c1 = r6FallbackCF
+			handle.CFrame = targetLimb.CFrame * c1 * c0:Inverse()
+			weld.Part1 = targetLimb
+			weld.C0 = c0
+			weld.C1 = c1
+			weld.Parent = handle
+		else
+			local defaultPartName = ACCESSORY_TYPE_DEFAULT_PART[accInst.AccessoryType] or "Head"
+			local dstLimb = resolve_target_limb(char, defaultPartName) or head
+			if dstLimb and dstLimb:IsA("BasePart") then
+				local c0 = (att and (att.CFrame * adjustmentCFrame:Inverse())) or CFrame.new(0, -0.5, 0)
+				handle.CFrame = dstLimb.CFrame * c0:Inverse()
+				weld.Part1 = dstLimb
+				weld.C0 = c0
+				weld.C1 = CFrame.identity
+				weld.Parent = handle
+			end
+		end
+
+		accInst.Parent = char
+
+		-- 4. Handle 3D Layered Clothing (WrapLayer) safely on both R15 and R6
+		local wrapLayer = handle:FindFirstChildOfClass("WrapLayer")
+		if wrapLayer then
+			if is_r6_character(char) then
+				wrapLayer.Enabled = false
+			else
+				if accSpec and tonumber(accSpec.Order) then
+					pcall(function() wrapLayer.Order = tonumber(accSpec.Order) end)
+				end
+				if accSpec and tonumber(accSpec.Puffiness) then
+					pcall(function() wrapLayer.Puffiness = tonumber(accSpec.Puffiness) end)
+				end
+				wrapLayer.Enabled = true
+				task.defer(function()
+					if wrapLayer and wrapLayer.Parent and not is_r6_character(char) then
+						wrapLayer.Enabled = true
+					end
+				end)
+			end
+		end
+	end
+
+	-- =========================================================================
+	-- [4] UPGRADED APPLY_CUSTOM_CHARACTER (SEAMLESS R15 ARMS + FULL R6 + 0MS COPY)
+	-- =========================================================================
+	apply_custom_character = function(description, optional_source_char)
+		getgenv().apply_custom_character = apply_custom_character
+		if not description then return end
+		local char = LocalPlayer.Character
+		if not char or not char.Parent then return end
+
+		local humanoid = char:FindFirstChildOfClass("Humanoid")
+		local head = char:FindFirstChild("Head")
+		if not humanoid then return end
+
+		if not default_avatar_state.captured or default_avatar_state.char_ref ~= char then
+			snapshot_default_avatar(char)
+		end
+
+		apply_token = apply_token + 1
+		local current_token = apply_token
+		active_custom_desc = description
+
+		local charIsR6 = is_r6_character(char)
+		local srcIsR6 = optional_source_char and is_r6_character(optional_source_char)
+
+		-- 1. Remove old Accessories, Classic Clothing, CharacterMeshes, and Torso Decals
+		pcall(function() humanoid:RemoveAccessories() end)
+
+		for _, item in ipairs(char:GetDescendants()) do
+			if item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") or item:IsA("Accessory") or item:IsA("CharacterMesh") then
+				safe_destroy_item(item)
+			elseif (item:IsA("Decal") or item:IsA("Texture")) and item.Parent ~= head then
+				safe_destroy_item(item)
+			end
+		end
+
+		-- Yield 1 frame so C++ Humanoid/WrapLayer finishes processing removals before applying new skin
+		RunService.Heartbeat:Wait()
+		if current_token ~= apply_token or not char or not char.Parent then return end
+
+		-- 2. Apply Body Colors (Sync both BodyColors instance AND individual BasePart.Color)
+		local bc = char:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors", char)
+		if description.HeadColor then bc.HeadColor3 = description.HeadColor end
+		if description.TorsoColor then bc.TorsoColor3 = description.TorsoColor end
+		if description.LeftArmColor then bc.LeftArmColor3 = description.LeftArmColor end
+		if description.RightArmColor then bc.RightArmColor3 = description.RightArmColor end
+		if description.LeftLegColor then bc.LeftLegColor3 = description.LeftLegColor end
+		if description.RightLegColor then bc.RightLegColor3 = description.RightLegColor end
+
+		local partColorMap = {
+			Head = bc.HeadColor3,
+			UpperTorso = bc.TorsoColor3, LowerTorso = bc.TorsoColor3, Torso = bc.TorsoColor3,
+			LeftUpperArm = bc.LeftArmColor3, LeftLowerArm = bc.LeftArmColor3, LeftHand = bc.LeftArmColor3, ["Left Arm"] = bc.LeftArmColor3,
+			RightUpperArm = bc.RightArmColor3, RightLowerArm = bc.RightArmColor3, RightHand = bc.RightArmColor3, ["Right Arm"] = bc.RightArmColor3,
+			LeftUpperLeg = bc.LeftLegColor3, LeftLowerLeg = bc.LeftLegColor3, LeftFoot = bc.LeftLegColor3, ["Left Leg"] = bc.LeftLegColor3,
+			RightUpperLeg = bc.RightLegColor3, RightLowerLeg = bc.RightLegColor3, RightFoot = bc.RightLegColor3, ["Right Leg"] = bc.RightLegColor3,
+		}
+		for pName, col3 in pairs(partColorMap) do
+			local bp = char:FindFirstChild(pName)
+			if bp and bp:IsA("BasePart") and col3 then
+				pcall(function() bp.Color = col3 end)
+			end
+		end
+
+		-- 3. [FIX TRIỆT ĐỂ LỖI LỆCH SCALE GIỮA ARMS VÀ WRAPTARGET]:
+		-- Giữ nguyên tỷ lệ 1:1 với baseSize của MeshPart gốc để lưới thịt cánh tay (MeshPart) 
+		-- và lồng bọc 3D (WrapTarget Cage) luôn khớp tuyệt đối 100%, không bao giờ bị phình tay ra ngoài ống tay áo!
+		local wScale = 1
+		local hScale = 1
+		local dScale = 1
+
+		-- =========================================================================
+		-- [METHOD MỚI]: DYNAMIC HIPHEIGHT & GROUND CLEARANCE SOLVER (CHỐNG LÚN CHÂN 100%)
+		-- Tính toán chính xác HipHeight từ chuỗi khớp xương (Rig Attachments) của bộ chân mới
+		-- và tự động nâng HumanoidRootPart lên nếu bộ chân mới dài hơn nhân vật gốc!
+		-- =========================================================================
+		local function recalculate_and_fix_hipheight(targetChar)
+			if not targetChar or not targetChar.Parent then return end
+			local hum = targetChar:FindFirstChildOfClass("Humanoid")
+			local hrp = targetChar:FindFirstChild("HumanoidRootPart")
+			if not hum or not hrp then return end
+
+			if is_r6_character(targetChar) then
+				hum.HipHeight = 0
+				return
+			end
+
+			-- Ưu tiên đo chân Trái (LeftLeg) vì chân Phải có thể đang gắn Korblox (nhỏ hơn chân thường)
+			local lt = targetChar:FindFirstChild("LowerTorso")
+			local uLeg = targetChar:FindFirstChild("LeftUpperLeg")
+			local lLeg = targetChar:FindFirstChild("LeftLowerLeg")
+			local foot = targetChar:FindFirstChild("LeftFoot")
+
+			-- Nếu không tìm thấy chân trái thì fallback sang chân phải
+			local sidePrefix = "Left"
+			if not (uLeg and lLeg and foot) then
+				uLeg = targetChar:FindFirstChild("RightUpperLeg")
+				lLeg = targetChar:FindFirstChild("RightLowerLeg")
+				foot = targetChar:FindFirstChild("RightFoot")
+				sidePrefix = "Right"
+			end
+
+			if not (lt and uLeg and lLeg and foot) then return end
+
+			local rootRigAtt_HRP = hrp:FindFirstChild("RootRigAttachment")
+			local rootRigAtt_LT  = lt:FindFirstChild("RootRigAttachment")
+			local hipAtt_LT      = lt:FindFirstChild(sidePrefix .. "HipRigAttachment")
+			local hipAtt_UL      = uLeg:FindFirstChild(sidePrefix .. "HipRigAttachment")
+			local kneeAtt_UL     = uLeg:FindFirstChild(sidePrefix .. "KneeRigAttachment")
+			local kneeAtt_LL     = lLeg:FindFirstChild(sidePrefix .. "KneeRigAttachment")
+			local ankleAtt_LL    = lLeg:FindFirstChild(sidePrefix .. "AnkleRigAttachment")
+			local ankleAtt_F     = foot:FindFirstChild(sidePrefix .. "AnkleRigAttachment")
+
+			local calculatedHipHeight = nil
+
+			if hipAtt_LT and hipAtt_UL and kneeAtt_UL and kneeAtt_LL and ankleAtt_LL and ankleAtt_F then
+				-- Tính tọa độ Y tương đối từ tâm HumanoidRootPart xuống đến đáy bàn chân thông qua chuỗi RigAttachment
+				local hrpToLtY = ((rootRigAtt_HRP and rootRigAtt_HRP.CFrame.Position.Y) or 0) - ((rootRigAtt_LT and rootRigAtt_LT.CFrame.Position.Y) or 0)
+				local hipY     = hrpToLtY + hipAtt_LT.CFrame.Position.Y
+				local kneeY    = hipY - hipAtt_UL.CFrame.Position.Y + kneeAtt_UL.CFrame.Position.Y
+				local ankleY   = kneeY - kneeAtt_LL.CFrame.Position.Y + ankleAtt_LL.CFrame.Position.Y
+				local footCenterY = ankleY - ankleAtt_F.CFrame.Position.Y
+
+				-- Đáy bàn chân (so với tâm HRP):
+				local footBottomFromHrpCenter = footCenterY - (foot.Size.Y * 0.5)
+				-- Đáy của HumanoidRootPart (so với tâm HRP) là -(hrp.Size.Y * 0.5)
+				-- Trong Roblox R15, HipHeight là khoảng cách từ ĐÁY của HumanoidRootPart xuống ĐÁY bàn chân:
+				local distFromHrpBottomToFootBottom = (-hrp.Size.Y * 0.5) - footBottomFromHrpCenter
+
+				-- Cộng thêm 0.05 studs đệm chống chìm đế giày (Shoe / Platform Sole Clearance)
+				if distFromHrpBottomToFootBottom > 0.5 and distFromHrpBottomToFootBottom < 8.0 then
+					calculatedHipHeight = distFromHrpBottomToFootBottom + 0.05
+				end
+			end
+
+			-- Fallback nếu thiếu Attachment: Tính theo tổng chiều cao hình học của 3 khúc chân
+			if not calculatedHipHeight then
+				local totalLegLength = uLeg.Size.Y + lLeg.Size.Y + (foot.Size.Y * 0.5)
+				calculatedHipHeight = math.clamp(totalLegLength * 0.92, 1.2, 6.0)
+			end
+
+			local oldHipHeight = hum.HipHeight
+			if math.abs(calculatedHipHeight - oldHipHeight) > 0.02 then
+				local deltaLift = calculatedHipHeight - oldHipHeight
+				hum.HipHeight = calculatedHipHeight
+
+				-- Nếu nhân vật mới CAO HƠN nhân vật cũ (deltaLift > 0) và đang đứng trên mặt đất,
+				-- lập tức nâng nhẹ HumanoidRootPart lên theo deltaLift để chân không bị kẹt dưới mặt đất!
+				if deltaLift > 0.05 and hum.FloorMaterial ~= Enum.Material.Air then
+					pcall(function()
+						hrp.CFrame = hrp.CFrame + Vector3.new(0, deltaLift + 0.05, 0)
+					end)
+				end
+			end
+		end
+
+		-- Helper: Căn chỉnh lại toàn bộ Weld của phụ kiện VÀ làm mới (Rebuild) WrapLayer của áo 3D
+		-- để Roblox Engine tính toán lại HSR (Hidden Surface Removal), ôm sát cánh tay mới!
+		local function realign_and_rebuild_layered_clothing(targetChar)
+			if not targetChar then return end
+			local isR6 = is_r6_character(targetChar)
+			for _, acc in ipairs(targetChar:GetChildren()) do
+				if acc:IsA("Accessory") then
+					local handle = acc:FindFirstChild("Handle")
+					if handle and handle:IsA("BasePart") then
+						local att = handle:FindFirstChildOfClass("Attachment")
+						local weld = handle:FindFirstChild("AccessoryWeld") or handle:FindFirstChildOfClass("Weld")
+						if att and weld and weld.Part1 then
+							local targetAtt = weld.Part1:FindFirstChild(att.Name)
+							if targetAtt and targetAtt:IsA("Attachment") then
+								weld.C1 = targetAtt.CFrame
+								handle.CFrame = weld.Part1.CFrame * weld.C1 * weld.C0:Inverse()
+							end
+						end
+						-- [FIX HSR & WRAPLAYER]: Toggle WrapLayer để C++ Engine cập nhật lại Cage của Arms mới
+						if not isR6 then
+							local wl = handle:FindFirstChildOfClass("WrapLayer")
+							if wl then
+								wl.Enabled = false
+								task.defer(function()
+									if wl and wl.Parent then
+										wl.Enabled = true
+									end
+								end)
+							end
+						end
+					end
+				end
+			end
+		end
+
+		-- Helper: Đồng bộ MeshPart của bộ phận cơ thể (Bao gồm ApplyMesh, OriginalSize, Attachments và WrapTarget)
+		local function sync_package_limb_meshpart(charPart, srcPart, is_korblox_part, is_headless_part)
+			if not charPart or not srcPart or not charPart:IsA("MeshPart") or not srcPart:IsA("MeshPart") then return end
+
+			-- 1. Dùng MeshPart:ApplyMesh(srcPart) chuẩn của Roblox để copy toàn bộ Mesh, Bones/Skinning và Cage
+			local ok_apply = pcall(function()
+				charPart:ApplyMesh(srcPart)
+			end)
+			if not ok_apply or charPart.MeshId ~= srcPart.MeshId then
+				pcall(function() charPart.MeshId = srcPart.MeshId end)
+			end
+			pcall(function()
+				charPart.TextureID = srcPart.TextureID or ""
+			end)
+
+			-- [FIX]: Đặt kích thước chuẩn theo đúng baseSize của package để khớp 100% với WrapTarget CageMesh
+			local srcOrig = srcPart:FindFirstChild("OriginalSize")
+			local baseSize = (srcOrig and srcOrig:IsA("Vector3Value") and srcOrig.Value) or srcPart.Size
+			local dstOrig = charPart:FindFirstChild("OriginalSize")
+			if not dstOrig then
+				dstOrig = Instance.new("Vector3Value")
+				dstOrig.Name = "OriginalSize"
+				dstOrig.Parent = charPart
+			end
+
+			if optional_source_char and srcPart.Parent == optional_source_char then
+				charPart.Size = srcPart.Size
+				dstOrig.Value = srcPart.Size
+			else
+				local scaledSize = Vector3.new(baseSize.X * wScale, baseSize.Y * hScale, baseSize.Z * dScale)
+				charPart.Size = scaledSize
+				dstOrig.Value = scaledSize
+			end
+
+			-- 2. Đồng bộ toàn bộ Attachments, OriginalPosition, và đặc biệt là WrapTarget
+			local hasNewWrapTarget = false
+			for _, child in ipairs(srcPart:GetChildren()) do
+				if child:IsA("Attachment") then
+					local cf = child.CFrame
+					local origAttPos = child.FindFirstChild and child:FindFirstChild("OriginalPosition")
+					local basePos = (origAttPos and origAttPos:IsA("Vector3Value") and origAttPos.Value) or cf.Position
+
+					if optional_source_char and srcPart.Parent == optional_source_char then
+						setRigAttachment(charPart, child.Name, cf, cf.Position)
+					else
+						local scaledPos = Vector3.new(basePos.X * wScale, basePos.Y * hScale, basePos.Z * dScale)
+						cf = (cf - cf.Position) + scaledPos
+						setRigAttachment(charPart, child.Name, cf, scaledPos)
+					end
+				elseif child:IsA("WrapTarget") then
+					hasNewWrapTarget = true
+					pcall(function()
+						local oldWt = charPart:FindFirstChildOfClass("WrapTarget")
+						if oldWt then safe_destroy_item(oldWt) end
+						local newWt = child:Clone()
+						newWt.Parent = charPart
+					end)
+				elseif child:IsA("Decal") or child:IsA("Texture") or child:IsA("SurfaceAppearance") then
+					pcall(function()
+						child:Clone().Parent = charPart
+					end)
+				end
+			end
+
+			-- Nếu srcPart không đính kèm WrapTarget con nhưng bản gốc có WrapTarget, đảm bảo không bị mất WrapTarget
+			if not hasNewWrapTarget and not charPart:FindFirstChildOfClass("WrapTarget") then
+				local defLimb = default_avatar_state.limbs and default_avatar_state.limbs[charPart.Name]
+				if defLimb and defLimb.wrapTargetClone then
+					pcall(function()
+						defLimb.wrapTargetClone:Clone().Parent = charPart
+					end)
+				end
+			end
+
+			-- 3. Đồng bộ màu da & độ trong suốt (TUYỆT ĐỐI KHÔNG ẨN ARMS!)
+			if partColorMap[charPart.Name] then
+				pcall(function() charPart.Color = partColorMap[charPart.Name] end)
+			end
+			if is_korblox_part and (charPart.Name == "RightLowerLeg" or charPart.Name == "RightFoot") then
+				charPart.Transparency = 1
+			elseif charPart.Name == "Head" and is_headless_part then
+				charPart.Transparency = 1
+			else
+				charPart.Transparency = (optional_source_char and srcPart.Parent == optional_source_char and srcPart.Transparency) or 0
+			end
+		end
+
+		-- 4. Apply Limbs (Hỗ trợ đầy đủ R15 và R6, tải đồng bộ tuần tự trước khi gắn Accessories!)
+		local limbAssetIds = {
+			Torso = description.Torso,
+			LeftArm = description.LeftArm,
+			RightArm = description.RightArm,
+			LeftLeg = description.LeftLeg,
+			RightLeg = description.RightLeg,
+		}
+
+		local limbPartMapping = {
+			Torso = { "UpperTorso", "LowerTorso" },
+			LeftArm = { "LeftUpperArm", "LeftLowerArm", "LeftHand" },
+			RightArm = { "RightUpperArm", "RightLowerArm", "RightHand" },
+			LeftLeg = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" },
+			RightLeg = { "RightUpperLeg", "RightLowerLeg", "RightFoot" },
+		}
+
+		local outfit_has_korblox = (
+			description.RightLeg == 139607718
+			or description.RightLeg == 139607671
+			or description.RightLeg == 9598310133
+			or description.RightLeg == 101851696
+			or (optional_source_char and optional_source_char:FindFirstChild("RightUpperLeg") and optional_source_char.RightUpperLeg:IsA("MeshPart") and optional_source_char.RightUpperLeg.MeshId:find("9598310133"))
+			or (optional_source_char and optional_source_char:FindFirstChild("KorbloxCharacterMesh") ~= nil)
+		) and true or false
+
+		if sync_all_toggles then
+			sync_all_toggles({ korblox = outfit_has_korblox, suppress_apply = true })
+		elseif korblox_toggle and korblox_toggle.set then
+			korblox_toggle.set(outfit_has_korblox)
+		else
+			flags["misc_korblox"] = outfit_has_korblox
+		end
+
+		local is_korblox_skin = (outfit_has_korblox or flags["misc_korblox"] == true)
+
+		local srcHeadPart = optional_source_char and optional_source_char:FindFirstChild("Head")
+		local is_headless = (
+			description.Head == 134082579
+			or description.Head == 134082578
+			or description.Head == 249965654
+			or description.Head == 15093053680
+			or (srcHeadPart and srcHeadPart:IsA("MeshPart") and srcHeadPart.MeshId:find("134079402"))
+			or (optional_source_char and optional_source_char ~= LocalPlayer.Character and srcHeadPart and srcHeadPart.Transparency > 0.9)
+		) and true or false
+
+		if charIsR6 then
+			ensure_r6_modern_attachments(char)
+			for _, ch in ipairs(char:GetChildren()) do
+				if ch:IsA("CharacterMesh") then
+					if not (is_korblox_skin and ch.BodyPart == Enum.BodyPart.RightLeg) then
+						safe_destroy_item(ch)
+					end
+				end
+			end
+
+			local r6_converted = false
+			if optional_source_char and srcIsR6 then
+				for _, item in ipairs(optional_source_char:GetChildren()) do
+					if item:IsA("CharacterMesh") then
+						if not (is_korblox_skin and item.BodyPart == Enum.BodyPart.RightLeg) then
+							pcall(function() item:Clone().Parent = char end)
+						end
+					end
+				end
+				r6_converted = true
+			elseif description then
+				local ok_r6, tempR6 = pcall(function()
+					return game.Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R6, Enum.AssetTypeVerification.Always)
+				end)
+				if ok_r6 and tempR6 then
+					for _, item in ipairs(tempR6:GetChildren()) do
+						if item:IsA("CharacterMesh") then
+							if not (is_korblox_skin and item.BodyPart == Enum.BodyPart.RightLeg) then
+								pcall(function()
+									local cmClone = item:Clone()
+									cmClone.Name = "NVL_CharMesh_" .. item.BodyPart.Name
+									cmClone.Parent = char
+								end)
+							end
+						end
+					end
+					for _, tempPart in ipairs(tempR6:GetChildren()) do
+						if tempPart:IsA("BasePart") then
+							local charPart = char:FindFirstChild(tempPart.Name)
+							if charPart and charPart:IsA("BasePart") then
+								for _, att in ipairs(tempPart:GetChildren()) do
+									if att:IsA("Attachment") then
+										setRigAttachment(charPart, att.Name, att.CFrame, att.CFrame.Position)
+									end
+								end
+							end
+						end
+					end
+					safe_destroy_item(tempR6)
+					r6_converted = true
+				end
+			end
+
+			if not r6_converted then
+				for lKey, pId in pairs(limbAssetIds) do
+					if pId and pId > 0 then
+						if not (is_korblox_skin and lKey == "RightLeg") then
+							apply_r6_package_charmesh(char, lKey, pId)
+						end
+					end
+				end
+			end
+
+			if is_korblox_skin then
+				apply_v2uni_korblox(char)
+			end
+			align_joints(char, optional_source_char)
+		elseif optional_source_char and not srcIsR6 then
+			for _, srcPart in ipairs(optional_source_char:GetChildren()) do
+				if srcPart:IsA("MeshPart") and srcPart.Name ~= "Head" then
+					local dstPart = char:FindFirstChild(srcPart.Name)
+					if dstPart and dstPart:IsA("MeshPart") then
+						sync_package_limb_meshpart(dstPart, srcPart, is_korblox_skin, is_headless)
+					end
+				end
+			end
+			align_joints(char, optional_source_char)
+			if is_korblox_skin then
+				apply_v2uni_korblox(char)
+			end
+			recalculate_and_fix_hipheight(char)
+			realign_and_rebuild_layered_clothing(char)
+		else
+			-- [FIX RACE CONDITION]: Tải và áp dụng các gói Limbs (Torso, LeftArm, RightArm, LeftLeg, RightLeg),
+			-- đồng thời khôi phục đầy đủ WrapTarget cho các Limb mặc định (pId == 0)
+			for lKey, pId in pairs(limbAssetIds) do
+				if pId and pId > 0 then
+					if lKey == "RightLeg" and (is_korblox_skin or pId == 139607718 or pId == 139607671) then
+						apply_v2uni_korblox(char)
+					else
+						task.spawn(function()
+							local res = cached_get_obj(pId)
+							if current_token ~= apply_token or not char or not char.Parent then return end
+							if res and #res > 0 then
+								local pkgParts = extract_r15_package_parts(res[1])
+								for _, child in ipairs(pkgParts) do
+									local charPart = char:FindFirstChild(child.Name)
+									if charPart and charPart:IsA("MeshPart") then
+										sync_package_limb_meshpart(charPart, child, is_korblox_skin, is_headless)
+									end
+								end
+								align_joints(char, nil)
+								if is_korblox_skin then
+									apply_v2uni_korblox(char)
+								end
+								recalculate_and_fix_hipheight(char)
+								-- [FIX]: Ngay sau khi gói tay/chân tải xong, bắt buộc rebuild lại WrapLayer của áo đang mặc!
+								realign_and_rebuild_layered_clothing(char)
+							end
+						end)
+					end
+				elseif default_avatar_state.limbs and limbPartMapping[lKey] then
+					for _, partName in ipairs(limbPartMapping[lKey]) do
+						local defLimb = default_avatar_state.limbs[partName]
+						local charPart = char:FindFirstChild(partName)
+						if defLimb and charPart and charPart:IsA("MeshPart") then
+							if defLimb.meshClone then
+								pcall(function() charPart:ApplyMesh(defLimb.meshClone) end)
+							end
+							charPart.MeshId = defLimb.meshId
+							charPart.TextureID = defLimb.textureId
+							local baseS = defLimb.origSize or defLimb.size or charPart.Size
+							local scaledS = Vector3.new(baseS.X * wScale, baseS.Y * hScale, baseS.Z * dScale)
+							charPart.Size = scaledS
+							local orig = charPart:FindFirstChild("OriginalSize")
+							if orig and orig:IsA("Vector3Value") then orig.Value = scaledS end
+
+							-- [FIX QUAN TRỌNG]: Khôi phục lại đúng WrapTarget gốc khi preset dùng tay/chân Blocky mặc định (pId == 0)
+							if defLimb.wrapTargetClone then
+								pcall(function()
+									local oldWt = charPart:FindFirstChildOfClass("WrapTarget")
+									if oldWt then safe_destroy_item(oldWt) end
+									defLimb.wrapTargetClone:Clone().Parent = charPart
+								end)
+							end
+
+							if defLimb.attachments then
+								for attName, cf in pairs(defLimb.attachments) do
+									local origP = (defLimb.attachmentOrigins and defLimb.attachmentOrigins[attName]) or cf.Position
+									local scaledPos = Vector3.new(origP.X * wScale, origP.Y * hScale, origP.Z * dScale)
+									local scaledCf = (cf - cf.Position) + scaledPos
+									setRigAttachment(charPart, attName, scaledCf, scaledPos)
+								end
+							end
+							if partColorMap[partName] then
+								pcall(function() charPart.Color = partColorMap[partName] end)
+							end
+							charPart.Transparency = 0
+						end
+					end
+					align_joints(char, nil)
+					recalculate_and_fix_hipheight(char)
+					realign_and_rebuild_layered_clothing(char)
+				end
+			end
+		end
+
+		-- 5. Apply Head, Dynamic Face & Headless (KHÔNG xóa WrapTarget trên Head!)
+		if head then
+			for _, ch in ipairs(head:GetChildren()) do
+				if ch:IsA("FaceControls") or ch:IsA("SurfaceAppearance") then
+					safe_destroy_item(ch)
+				end
+			end
+
+			if is_headless then
+				head.Transparency = 1
+				local face = head:FindFirstChild("face") or head:FindFirstChild("Face")
+				if face then face.Transparency = 1 end
+			elseif optional_source_char and optional_source_char:FindFirstChild("Head") then
+				local srcHead = optional_source_char.Head
+				head.Transparency = srcHead.Transparency
+				if head:IsA("MeshPart") and srcHead:IsA("MeshPart") then
+					local sMId = srcHead.MeshId
+					if not sMId or sMId == "" or sMId:find("123480233606534") or sMId:find(".mesh$") then
+						head.MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=14478743918"
+						head.TextureID = ""
+					else
+						sync_package_limb_meshpart(head, srcHead, false, false)
+						head.TextureID = ""
+					end
+				elseif not head:IsA("MeshPart") then
+					local srcSm = srcHead:FindFirstChildOfClass("SpecialMesh")
+					local dstSm = head:FindFirstChildOfClass("SpecialMesh") or Instance.new("SpecialMesh", head)
+					if srcSm then
+						dstSm.MeshType = srcSm.MeshType
+						dstSm.MeshId = srcSm.MeshId
+						dstSm.TextureId = srcSm.TextureId
+						dstSm.Scale = srcSm.Scale
+					elseif srcHead:IsA("MeshPart") then
+						if srcHead.MeshId ~= "" and not srcHead.MeshId:find("head.mesh") then
+							dstSm.MeshType = Enum.MeshType.FileMesh
+							dstSm.MeshId = srcHead.MeshId
+							dstSm.TextureId = srcHead.TextureID
+							dstSm.Scale = Vector3.new(1.25, 1.25, 1.25)
+						else
+							dstSm.MeshType = Enum.MeshType.Head
+							dstSm.MeshId = ""
+							dstSm.TextureId = ""
+							dstSm.Scale = Vector3.new(1.25, 1.25, 1.25)
+						end
+					end
+				end
+			else
+				head.Transparency = 0
+				if description.Head and description.Head > 0 then
+					task.spawn(function()
+						local res = cached_get_obj(description.Head)
+						if current_token ~= apply_token or not head or not head.Parent then return end
+						if res and #res > 0 then
+							local headContainer = res[1]
+							local headMeshPart = (headContainer:IsA("MeshPart") and headContainer) or headContainer:FindFirstChildWhichIsA("MeshPart", true)
+							local headSpecialMesh = (headContainer:IsA("SpecialMesh") and headContainer) or headContainer:FindFirstChildWhichIsA("SpecialMesh", true)
+
+							local mId = (headSpecialMesh and headSpecialMesh.MeshId) or (headMeshPart and headMeshPart.MeshId)
+							local tId = (headSpecialMesh and headSpecialMesh.TextureId) or (headMeshPart and headMeshPart.TextureID)
+
+							if mId == "rbxassetid://134079402" or (headSpecialMesh and headSpecialMesh.Scale == Vector3.zero) then
+								head.Transparency = 1
+								local face = head:FindFirstChild("face") or head:FindFirstChild("Face")
+								if face then face.Transparency = 1 end
+								return
+							end
+
+							if head:IsA("MeshPart") then
+								if headMeshPart then
+									pcall(function() head:ApplyMesh(headMeshPart) end)
+									local wt = headMeshPart:FindFirstChildOfClass("WrapTarget")
+									if wt then
+										pcall(function()
+											local oldWt = head:FindFirstChildOfClass("WrapTarget")
+											if oldWt then safe_destroy_item(oldWt) end
+											wt:Clone().Parent = head
+										end)
+									end
+								end
+								if mId and mId ~= "" then
+									if mId:find("123480233606534") or mId:find(".mesh$") then
+										mId = "https://assetdelivery.roblox.com/v1/asset/?id=14478743918"
+										tId = ""
+									end
+									head.MeshId = mId
+								end
+								head.TextureID = tId or ""
+							else
+								local existingMesh = head:FindFirstChildOfClass("SpecialMesh") or Instance.new("SpecialMesh", head)
+								if mId and mId ~= "" then
+									if mId:find("123480233606534") then
+										existingMesh.MeshType = Enum.MeshType.Head
+										existingMesh.MeshId = ""
+										tId = ""
+									else
+										existingMesh.MeshType = Enum.MeshType.FileMesh
+										existingMesh.MeshId = mId
+									end
+								end
+								existingMesh.TextureId = tId or ""
+							end
+						end
+					end)
+				else
+					if head:IsA("MeshPart") then
+						local origMId = default_avatar_state.head_mesh_id or ""
+						local isOrigDynamic = (origMId:find("123480233606534") ~= nil)
+						if not isOrigDynamic and default_avatar_state.head_extra_instances then
+							for _, savedExtra in ipairs(default_avatar_state.head_extra_instances) do
+								if savedExtra:IsA("FaceControls") then
+									isOrigDynamic = true
+									break
+								end
+							end
+						end
+						local mId = origMId
+						local targetTex = default_avatar_state.head_texture_id or ""
+						if mId == "" or isOrigDynamic or mId:find(".mesh$") then
+							mId = "https://assetdelivery.roblox.com/v1/asset/?id=14478743918"
+							targetTex = ""
+						elseif default_avatar_state.head_mesh_part_clone then
+							pcall(function()
+								head:ApplyMesh(default_avatar_state.head_mesh_part_clone)
+							end)
+						end
+						if default_avatar_state.head_extra_instances then
+							for _, savedExtra in ipairs(default_avatar_state.head_extra_instances) do
+								if savedExtra:IsA("WrapTarget") then
+									pcall(function()
+										local oldWt = head:FindFirstChildOfClass("WrapTarget")
+										if oldWt then safe_destroy_item(oldWt) end
+										savedExtra:Clone().Parent = head
+									end)
+								end
+							end
+						end
+						head.MeshId = mId
+						head.TextureID = targetTex
+					else
+						local existingMesh = head:FindFirstChildOfClass("SpecialMesh")
+						if existingMesh then
+							local origMId = default_avatar_state.head_mesh_id or ""
+							if origMId:find("123480233606534") then
+								existingMesh.MeshType = Enum.MeshType.Head
+								existingMesh.MeshId = ""
+								existingMesh.TextureId = ""
+							else
+								if default_avatar_state.head_mesh_type then existingMesh.MeshType = default_avatar_state.head_mesh_type end
+								existingMesh.MeshId = origMId
+								existingMesh.TextureId = default_avatar_state.head_texture_id or ""
+							end
+						end
+					end
+				end
+			end
+		end
+
+		-- 6. Apply Clothing (Shirt, Pants, GraphicTShirt)
+		if optional_source_char then
+			for _, item in ipairs(optional_source_char:GetChildren()) do
+				if item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") then
+					item:Clone().Parent = char
+				end
+			end
+			if charIsR6 and not srcIsR6 then
+				local srcUt = optional_source_char:FindFirstChild("UpperTorso")
+				local dstTorso = char:FindFirstChild("Torso")
+				if srcUt and dstTorso then
+					for _, ch in ipairs(srcUt:GetChildren()) do
+						if ch:IsA("Decal") or ch:IsA("Texture") then
+							ch:Clone().Parent = dstTorso
+						end
+					end
+				end
+			end
+		else
+			local rawShirtAttr = description:GetAttribute("NVL_ShirtTemplate")
+			local rawPantsAttr = description:GetAttribute("NVL_PantsTemplate")
+			local rawTShirtAttr = description:GetAttribute("NVL_TShirtGraphic")
+
+			if rawShirtAttr and rawShirtAttr ~= "" then
+				local s = Instance.new("Shirt", char)
+				s.Name = "Shirt"
+				s.ShirtTemplate = rawShirtAttr
+			elseif description.Shirt and description.Shirt > 0 then
+				task.spawn(function()
+					local res = cached_get_obj(description.Shirt)
+					if current_token ~= apply_token or not char or not char.Parent then return end
+					local applied = false
+					if res and #res > 0 then
+						for _, obj in ipairs(res) do
+							if obj:IsA("Shirt") then
+								obj.Parent = char
+								applied = true
+								break
+							end
+						end
+					end
+					if not applied then
+						local s = Instance.new("Shirt", char)
+						s.Name = "Shirt"
+						s.ShirtTemplate = "rbxassetid://" .. tostring(description.Shirt)
+					end
+				end)
+			end
+
+			if rawPantsAttr and rawPantsAttr ~= "" then
+				local p = Instance.new("Pants", char)
+				p.Name = "Pants"
+				p.PantsTemplate = rawPantsAttr
+			elseif description.Pants and description.Pants > 0 then
+				task.spawn(function()
+					local res = cached_get_obj(description.Pants)
+					if current_token ~= apply_token or not char or not char.Parent then return end
+					local applied = false
+					if res and #res > 0 then
+						for _, obj in ipairs(res) do
+							if obj:IsA("Pants") then
+								obj.Parent = char
+								applied = true
+								break
+							end
+						end
+					end
+					if not applied then
+						local p = Instance.new("Pants", char)
+						p.Name = "Pants"
+						p.PantsTemplate = "rbxassetid://" .. tostring(description.Pants)
+					end
+				end)
+			end
+
+			if rawTShirtAttr and rawTShirtAttr ~= "" then
+				local tg = Instance.new("ShirtGraphic", char)
+				tg.Name = "Shirt Graphic"
+				tg.Graphic = rawTShirtAttr
+			elseif description.GraphicTShirt and description.GraphicTShirt > 0 then
+				task.spawn(function()
+					local res = cached_get_obj(description.GraphicTShirt)
+					if current_token ~= apply_token or not char or not char.Parent then return end
+					local applied = false
+					if res and #res > 0 then
+						for _, obj in ipairs(res) do
+							if obj:IsA("ShirtGraphic") then
+								obj.Parent = char
+								applied = true
+								break
+							end
+						end
+					end
+					if not applied then
+						local tg = Instance.new("ShirtGraphic", char)
+						tg.Name = "Shirt Graphic"
+						tg.Graphic = "rbxassetid://" .. tostring(description.GraphicTShirt)
+					end
+				end)
+			end
+		end
+
+		-- 7. Apply Face Decal
+		if head and not is_headless then
+			local existingFace = head:FindFirstChild("face") or head:FindFirstChild("Face") or Instance.new("Decal", head)
+			existingFace.Name = "face"
+			existingFace.Transparency = 0
+
+			if optional_source_char and optional_source_char:FindFirstChild("Head") then
+				local srcHead = optional_source_char.Head
+				local srcFace = srcHead:FindFirstChild("face") or srcHead:FindFirstChild("Face") or srcHead:FindFirstChildOfClass("Decal")
+				if srcFace and srcFace:IsA("Decal") and srcFace.Transparency < 1 and srcFace.Texture ~= "" then
+					existingFace.Name = srcFace.Name
+					existingFace.Texture = srcFace.Texture
+					existingFace.Color3 = srcFace.Color3
+					existingFace.Transparency = srcFace.Transparency
+				else
+					if default_avatar_state.has_face_decal and default_avatar_state.face_texture then
+						existingFace.Texture = default_avatar_state.face_texture
+						existingFace.Transparency = (default_avatar_state.face_transparency ~= nil and default_avatar_state.face_transparency < 1 and default_avatar_state.face_transparency) or 0
+					elseif not description.Head or description.Head == 0 then
+						existingFace.Texture = "rbxasset://textures/face.png"
+						existingFace.Transparency = 0
+					else
+						safe_destroy_item(existingFace)
+					end
+				end
+			else
+				local rawFaceAttr = description:GetAttribute("NVL_FaceTexture")
+				if rawFaceAttr and rawFaceAttr ~= "" then
+					existingFace.Texture = rawFaceAttr
+					existingFace.Transparency = 0
+				elseif description.Face and description.Face > 0 then
+					task.spawn(function()
+						local res = cached_get_obj(description.Face)
+						if current_token ~= apply_token or not head or not head.Parent then return end
+						local f = head:FindFirstChild("face") or head:FindFirstChild("Face") or existingFace
+						if res and #res > 0 then
+							local decal = res[1]:IsA("Decal") and res[1] or res[1]:FindFirstChildOfClass("Decal")
+							if decal and decal.Texture ~= "" then
+								f.Texture = decal.Texture
+								f.Transparency = 0
+								return
+							end
+						end
+						f.Texture = "rbxassetid://" .. tostring(description.Face)
+						f.Transparency = 0
+					end)
+				else
+					if default_avatar_state.has_face_decal and default_avatar_state.face_texture then
+						existingFace.Texture = default_avatar_state.face_texture
+						existingFace.Transparency = (default_avatar_state.face_transparency ~= nil and default_avatar_state.face_transparency < 1 and default_avatar_state.face_transparency) or 0
+					elseif not description.Head or description.Head == 0 then
+						existingFace.Texture = "rbxasset://textures/face.png"
+						existingFace.Transparency = 0
+					else
+						safe_destroy_item(existingFace)
+					end
+				end
+			end
+		end
+
+		-- 8. Apply Accessories & Rebuild WrapLayers sau khi gắn xong
+		if optional_source_char then
+			for _, item in ipairs(optional_source_char:GetChildren()) do
+				if item:IsA("Accessory") then
+					pcall(function()
+						item.Archivable = true
+						local clonedAcc = item:Clone()
+						if clonedAcc then
+							local h = clonedAcc:FindFirstChild("Handle")
+							local wl = h and h:FindFirstChildOfClass("WrapLayer")
+							local accSpec = nil
+							if wl then
+								accSpec = {
+									Order = wl.Order,
+									Puffiness = wl.Puffiness,
+									IsLayered = true,
+									AccessoryType = clonedAcc.AccessoryType,
+								}
+							end
+							weld_accessory_to_char(clonedAcc, char, head, accSpec, nil)
+						end
+					end)
+				end
+			end
+			realign_and_rebuild_layered_clothing(char)
+		else
+			local ok_acc, accList = pcall(function() return description:GetAccessories(true) end)
+			if ok_acc and type(accList) == "table" then
+				for _, accData in ipairs(accList) do
+					if accData.AssetId == 17797342887 then
+						continue
+					end
+					task.spawn(function()
+						local res = cached_get_obj(accData.AssetId)
+						if current_token ~= apply_token or not char or not char.Parent then return end
+						if res and #res > 0 then
+							local inst = (res[1]:IsA("Accessory") and res[1]) or res[1]:FindFirstChildWhichIsA("Accessory", true)
+							if inst and inst:IsA("Accessory") then
+								weld_accessory_to_char(inst, char, head, accData, nil)
+								realign_and_rebuild_layered_clothing(char)
+							end
+						end
+					end)
+				end
+			end
+		end
+
+		-- 9. Universal Locomotion Engine (0ms direct copy when optional_source_char is provided; skips network GetObjects!)
+		task.spawn(function()
+			local customAnimIds = {
+				run  = "http://www.roblox.com/asset/?id=10921240218",
+				walk = "http://www.roblox.com/asset/?id=10921240218",
+				idle = "http://www.roblox.com/asset/?id=10921230744",
+				jump = "http://www.roblox.com/asset/?id=10921242013",
+				fall = "http://www.roblox.com/asset/?id=10921241244",
+			}
+
+			if optional_source_char then
+				local srcAnim = optional_source_char:FindFirstChild("Animate")
+				if srcAnim then
+					local function getDirectAnimUri(slotName)
+						local slot = srcAnim:FindFirstChild(slotName)
+						if slot then
+							for _, c in ipairs(slot:GetChildren()) do
+								if c:IsA("Animation") and c.AnimationId ~= "" then
+									return c.AnimationId
+								end
+							end
+						end
+						return nil
+					end
+					customAnimIds.idle = getDirectAnimUri("idle") or customAnimIds.idle
+					customAnimIds.run  = getDirectAnimUri("run") or getDirectAnimUri("walk") or customAnimIds.run
+					customAnimIds.walk = getDirectAnimUri("walk") or customAnimIds.run
+					customAnimIds.jump = getDirectAnimUri("jump") or customAnimIds.jump
+					customAnimIds.fall = getDirectAnimUri("fall") or customAnimIds.fall
+				end
+			elseif not charIsR6 then
+				local function extractFirstAnimId(assetId, slotName)
+					if not assetId or assetId <= 0 then return nil end
+					-- Fast-path for known direct Animation AssetIds (skips GetObjects completely!)
+					if assetId == 10921240218 or assetId == 10921230744 or assetId == 10921242013 or assetId == 10921241244 then
+						return "http://www.roblox.com/asset/?id=" .. tostring(assetId)
+					end
+					local res = cached_get_obj(assetId)
+					if res and #res > 0 then
+						local root = res[1]
+						local slotFolder = root:FindFirstChild(slotName)
+						if not slotFolder then
+							for _, child in ipairs(root:GetChildren()) do
+								if (child:IsA("StringValue") or child:IsA("Folder")) and child.Name:lower() == slotName:lower() then
+									slotFolder = child
+									break
+								end
+							end
+						end
+						if slotFolder then
+							for _, c in ipairs(slotFolder:GetChildren()) do
+								if c:IsA("Animation") and c.AnimationId ~= "" then
+									return c.AnimationId
+								end
+							end
+						end
+						if root:IsA("Animation") and root.AnimationId ~= "" then
+							return root.AnimationId
+						end
+					end
+					return "http://www.roblox.com/asset/?id=" .. tostring(assetId)
+				end
+
+				if description.RunAnimation and description.RunAnimation > 0 then
+					local ext = extractFirstAnimId(description.RunAnimation, "run")
+					if ext then customAnimIds.run = ext end
+				elseif description.WalkAnimation and description.WalkAnimation > 0 then
+					local ext = extractFirstAnimId(description.WalkAnimation, "walk")
+					if ext then customAnimIds.run = ext end
+				end
+				if description.IdleAnimation and description.IdleAnimation > 0 then
+					local ext = extractFirstAnimId(description.IdleAnimation, "idle")
+					if ext then customAnimIds.idle = ext end
+				end
+				if description.JumpAnimation and description.JumpAnimation > 0 then
+					local ext = extractFirstAnimId(description.JumpAnimation, "jump")
+					if ext then customAnimIds.jump = ext end
+				end
+				if description.FallAnimation and description.FallAnimation > 0 then
+					local ext = extractFirstAnimId(description.FallAnimation, "fall")
+					if ext then customAnimIds.fall = ext end
+				end
+			end
+
+			if current_token == apply_token and char and char.Parent then
+				if flags["enable_animation"] ~= false and flags["custom_char_enable_animation"] ~= false then
+					start_action_locomotion(char, customAnimIds, srcIsR6)
+				else
+					stop_action_locomotion(char)
+					local anim = char:FindFirstChild("Animate")
+					if anim then anim.Disabled = false end
+				end
+			end
+		end)
+
+		-- 10. Rig Realignment & Dynamic HipHeight Stabilization
+		align_joints(char, optional_source_char)
+
+		if is_korblox_skin then
+			apply_v2uni_korblox(char)
+		end
+
+		recalculate_and_fix_hipheight(char)
+
+		task.spawn(function()
+			game:GetService("RunService").Stepped:Wait()
+			if current_token == apply_token and char and char.Parent then
+				align_joints(char, optional_source_char)
+				if is_korblox_skin then
+					apply_v2uni_korblox(char)
+				end
+				recalculate_and_fix_hipheight(char)
+				realign_and_rebuild_layered_clothing(char)
+			end
+		end)
+
+		-- Chốt kiểm tra lại HipHeight sau 0.15s và 0.4s (đảm bảo khi mạng chậm, gói LeftLeg/RightLeg vừa tải xong vẫn được tính lại HipHeight chuẩn 100%)
+		task.delay(0.15, function()
+			if current_token == apply_token and char and char.Parent and humanoid and humanoid.Parent then
+				recalculate_and_fix_hipheight(char)
+				humanoid:ChangeState(Enum.HumanoidStateType.Landed)
+			end
+		end)
+		task.delay(0.4, function()
+			if current_token == apply_token and char and char.Parent and humanoid and humanoid.Parent then
+				recalculate_and_fix_hipheight(char)
+			end
+		end)
+	end
+	getgenv().apply_custom_character = apply_custom_character
+
+	local AvatarCopier = {}
+
+	local ENUM_TO_RBM_ASSET_TYPE = {
+		[Enum.AccessoryType.Hat] = "Hat",
+		[Enum.AccessoryType.Hair] = "HairAccessory",
+		[Enum.AccessoryType.Face] = "FaceAccessory",
+		[Enum.AccessoryType.Neck] = "NeckAccessory",
+		[Enum.AccessoryType.Shoulder] = "ShoulderAccessory",
+		[Enum.AccessoryType.Front] = "FrontAccessory",
+		[Enum.AccessoryType.Back] = "BackAccessory",
+		[Enum.AccessoryType.Waist] = "WaistAccessory",
+		[Enum.AccessoryType.TShirt] = "TShirtAccessory",
+		[Enum.AccessoryType.Shirt] = "ShirtAccessory",
+		[Enum.AccessoryType.Pants] = "PantsAccessory",
+		[Enum.AccessoryType.Jacket] = "JacketAccessory",
+		[Enum.AccessoryType.Sweater] = "SweaterAccessory",
+		[Enum.AccessoryType.Shorts] = "ShortsAccessory",
+		[Enum.AccessoryType.DressSkirt] = "DressSkirtAccessory",
+		[Enum.AccessoryType.Eyebrow] = "EyebrowAccessory",
+		[Enum.AccessoryType.Eyelash] = "EyelashAccessory",
+	}
+
+	local function color3_to_hex(col)
+		if typeof(col) ~= "Color3" then return "#FFFFFF" end
+		return string.format(
+			"#%02X%02X%02X",
+			math.clamp(math.round(col.R * 255), 0, 255),
+			math.clamp(math.round(col.G * 255), 0, 255),
+			math.clamp(math.round(col.B * 255), 0, 255)
+		)
+	end
+
+	-- 5.1. Trich xuat HumanoidDescription & Data tu Model nhan vat bat ky trong Server
+	function AvatarCopier.ExtractAppearance(targetModel)
+		if not targetModel or not targetModel:IsA("Model") then return nil, nil end
+		local hum = targetModel:FindFirstChildOfClass("Humanoid")
+		local head = targetModel:FindFirstChild("Head")
+		if not hum or not head then return nil, nil end
+
+		local ok, desc = pcall(function()
+			return hum:GetAppliedDescription()
+		end)
+		if not ok or not desc then return nil, nil end
+
+		local accSpecs = {}
+		local classicIds = {}
+		local ok_acc, rawAccs = pcall(function()
+			return desc:GetAccessories(true)
+		end)
+		if ok_acc and type(rawAccs) == "table" then
+			for _, item in ipairs(rawAccs) do
+				local aid = tonumber(item.AssetId) or 0
+				if aid > 0 then
+					table.insert(accSpecs, {
+						AssetId = aid,
+						AccessoryType = item.AccessoryType,
+						IsLayered = item.IsLayered == true,
+						Order = item.Order or 0,
+						Puffiness = item.Puffiness,
+						Position = item.Position,
+						Rotation = item.Rotation,
+						Scale = item.Scale,
+					})
+					if not item.IsLayered then
+						table.insert(classicIds, aid)
+					end
+				end
+			end
+		end
+
+		local structuredData = {
+			RigType = hum.RigType,
+			Shirt = desc.Shirt,
+			Pants = desc.Pants,
+			GraphicTShirt = desc.GraphicTShirt,
+			Face = desc.Face,
+			Head = desc.Head,
+			Torso = desc.Torso,
+			LeftArm = desc.LeftArm,
+			RightArm = desc.RightArm,
+			LeftLeg = desc.LeftLeg,
+			RightLeg = desc.RightLeg,
+			Animations = {
+				Idle = desc.IdleAnimation,
+				Walk = desc.WalkAnimation,
+				Run = desc.RunAnimation,
+				Jump = desc.JumpAnimation,
+				Fall = desc.FallAnimation,
+				Climb = desc.ClimbAnimation,
+				Swim = desc.SwimAnimation,
+			},
+			BodyColors = {
+				HeadColor3 = desc.HeadColor,
+				TorsoColor3 = desc.TorsoColor,
+				LeftArmColor3 = desc.LeftArmColor,
+				RightArmColor3 = desc.RightArmColor,
+				LeftLegColor3 = desc.LeftLegColor,
+				RightLegColor3 = desc.RightLegColor,
+			},
+			Scales = {
+				HeightScale = desc.HeightScale,
+				WidthScale = desc.WidthScale,
+				HeadScale = desc.HeadScale,
+				DepthScale = desc.DepthScale,
+				BodyTypeScale = desc.BodyTypeScale,
+				ProportionScale = desc.ProportionScale,
+			},
+			Accessories = accSpecs,
+			ClassicAssetIds = classicIds,
+		}
+
+		return structuredData, desc
+	end
+
+	-- 5.2. Copy truc tiep ngoai hinh cua 1 Model trong Server de len LocalPlayer (Tuong thich Snapshot/Restore)
+	function AvatarCopier.ApplyLocal(targetModel)
+		local lp = LocalPlayer
+		if not lp or not lp.Character or not targetModel or targetModel == lp.Character then
+			return false
+		end
+
+		local _, desc = AvatarCopier.ExtractAppearance(targetModel)
+		if desc then
+			-- Su dung chung pipeline apply_custom_character kem source_char de clone phu kien tuc thi (0ms network wait)
+			apply_custom_character(desc, targetModel)
+			return true
+		end
+
+		return false
+	end
+
+	-- 5.3. Xuat ra bang Asset List & JSON tuong thich 100% voi dinh dang .rbm cua NVL.lua
+	function AvatarCopier.ExportToAssetList(targetModel)
+		local data, _ = AvatarCopier.ExtractAppearance(targetModel)
+		if not data then return {} end
+
+		local allAssetIds = {}
+		local rbmAssets = {}
+
+		local function pushAsset(id, typeName, orderNum, puffiness, isLayered)
+			if id and tonumber(id) and tonumber(id) > 0 then
+				local numId = tonumber(id)
+				table.insert(allAssetIds, numId)
+				local entry = {
+					id = numId,
+					assetType = { name = typeName }
+				}
+				local meta = {}
+				if orderNum then meta.order = orderNum end
+				if puffiness then meta.puffiness = puffiness end
+				if isLayered then meta.isLayered = isLayered end
+				if next(meta) ~= nil then
+					entry.meta = meta
+				end
+				table.insert(rbmAssets, entry)
+			end
+		end
+
+		pushAsset(data.Shirt, "Shirt")
+		pushAsset(data.Pants, "Pants")
+		pushAsset(data.GraphicTShirt, "TShirt")
+		pushAsset(data.Face, "Face")
+		pushAsset(data.Head, "Head")
+		pushAsset(data.Torso, "Torso")
+		pushAsset(data.RightArm, "RightArm")
+		pushAsset(data.LeftArm, "LeftArm")
+		pushAsset(data.RightLeg, "RightLeg")
+		pushAsset(data.LeftLeg, "LeftLeg")
+
+		pushAsset(data.Animations.Idle, "IdleAnimation")
+		pushAsset(data.Animations.Walk, "WalkAnimation")
+		pushAsset(data.Animations.Run, "RunAnimation")
+		pushAsset(data.Animations.Jump, "JumpAnimation")
+		pushAsset(data.Animations.Fall, "FallAnimation")
+		pushAsset(data.Animations.Climb, "ClimbAnimation")
+		pushAsset(data.Animations.Swim, "SwimAnimation")
+
+		for _, acc in ipairs(data.Accessories) do
+			local rbmType = ENUM_TO_RBM_ASSET_TYPE[acc.AccessoryType] or "Hat"
+			pushAsset(acc.AssetId, rbmType, acc.Order, acc.Puffiness, acc.IsLayered)
+		end
+
+		-- Cau truc rbmPayload khop chinh xac voi ham build_description_from_rbm_data(data) trong source cua ban
+		local rbmCompatibleTable = {
+			avatarData = {
+				scales = {
+					height = data.Scales.HeightScale,
+					width = data.Scales.WidthScale,
+					head = data.Scales.HeadScale,
+					depth = data.Scales.DepthScale,
+					proportion = data.Scales.ProportionScale,
+					bodyType = data.Scales.BodyTypeScale,
+				},
+				bodyColor3s = {
+					headColor3 = color3_to_hex(data.BodyColors.HeadColor3),
+					torsoColor3 = color3_to_hex(data.BodyColors.TorsoColor3),
+					rightArmColor3 = color3_to_hex(data.BodyColors.RightArmColor3),
+					leftArmColor3 = color3_to_hex(data.BodyColors.LeftArmColor3),
+					rightLegColor3 = color3_to_hex(data.BodyColors.RightLegColor3),
+					leftLegColor3 = color3_to_hex(data.BodyColors.LeftLegColor3),
+				},
+				assets = rbmAssets,
+			},
+			AllAssetIds = allAssetIds,
+		}
+
+		return rbmCompatibleTable
+	end
+
+	-- 5.4. Luu truc tiep Outfit cua bat ky Player nao trong Server thanh file .rbm vao thu muc Character
+	function AvatarCopier.SaveTargetToRbmFile(targetPlayerOrModel, customTag)
+		local model = nil
+		local uid = "0"
+		local uname = "CopiedOutfit"
+
+		if typeof(targetPlayerOrModel) == "Instance" then
+			if targetPlayerOrModel:IsA("Player") then
+				model = targetPlayerOrModel.Character
+				uid = tostring(targetPlayerOrModel.UserId)
+				uname = targetPlayerOrModel.Name
+			elseif targetPlayerOrModel:IsA("Model") then
+				model = targetPlayerOrModel
+				uname = targetPlayerOrModel.Name
+				local p = Players:GetPlayerFromCharacter(model)
+				if p then
+					uid = tostring(p.UserId)
+					uname = p.Name
+				end
+			end
+		end
+
+		if not model or not writefile then return false, nil end
+		local exported = AvatarCopier.ExportToAssetList(model)
+		if not exported or not exported.avatarData then return false, nil end
+
+		local ok_json, jsonStr = pcall(function()
+			return game:GetService("HttpService"):JSONEncode(exported)
+		end)
+		if not ok_json or not jsonStr then return false, nil end
+
+		local dir = (library and library.directory and (library.directory .. "/Character")) or "Character"
+		if isfolder and not isfolder(dir) and makefolder then
+			pcall(makefolder, dir)
+		end
+
+		local tagSuffix = (customTag and customTag ~= "" and ("_" .. customTag .. "_")) or ""
+		local fileName = string.format("%s_%s%s.rbm", uid, uname, tagSuffix)
+		local fullPath = dir .. "/" .. fileName
+
+		local ok_write = pcall(writefile, fullPath, jsonStr)
+		if ok_write and library and library.notification then
+			library:notification({ text = "💾 Saved Outfit to RBM: " .. fileName, time = 3.5 })
+		end
+		return ok_write, fileName
+	end
+
+	getgenv().NVL_AvatarCopier = AvatarCopier
+	end
+
+	local function get_rbm_file_list()
+		local found = {}
+		local search_dirs = {
+			library.directory .. "/FilePlusPlus",
+			library.directory .. "/Character",
+			"inactivity/Character",
+			"assets/Character",
+			"assest/Character",
+			"Character"
+		}
+		local seen_ids = {}
+		local dup_alerted = {}
+		for _, char_dir in ipairs(search_dirs) do
+			if isfolder and isfolder(char_dir) and listfiles then
+				pcall(function()
+					for _, f in ipairs(listfiles(char_dir)) do
+						local fn = string.match(f, "([^/\\]+%.rbm)$")
+						if fn and not table.find(found, fn) then
+							table.insert(found, fn)
+							local uid = fn:match("^(%d+)_")
+							if uid then
+								if seen_ids[uid] and not dup_alerted[uid] then
+									dup_alerted[uid] = true
+									task.defer(function()
+										library:notification({ text = "⚠️ Duplicate ID in File: " .. uid .. " (" .. seen_ids[uid] .. " & " .. fn .. ")", time = 4 })
+									end)
+								else
+									seen_ids[uid] = fn
+								end
+							end
+						end
+					end
+				end)
+			end
+		end
+		for i, fn in ipairs(found) do
+			local clean = fn:gsub("^[%s*⭐★]+", "")
+			local uid = clean:match("^(%d+)")
+			if (uid and nvl_fav_ctx and nvl_fav_ctx.is_favourite and nvl_fav_ctx.is_favourite(uid)) or (nvl_fav_ctx and nvl_fav_ctx.is_favourite and nvl_fav_ctx.is_favourite(clean)) then
+				if not fn:find("⭐") then
+					found[i] = "⭐ " .. fn
+				end
+			end
+		end
+		if nvl_fav_ctx and nvl_fav_ctx.organize_items then
+			return nvl_fav_ctx.organize_items(found)
+		end
+		return found
+	end
+	if nvl_fav_ctx then nvl_fav_ctx.get_rbm_file_list = get_rbm_file_list end
+
+	local function build_description_from_rbm_data(data)
+		if not data then return nil end
+		local av = data.avatarData or data
+		if not av then return nil end
+
+		local ok_create, desc = pcall(function() return Instance.new("HumanoidDescription") end)
+		if not ok_create or not desc then return nil end
+
+		pcall(function()
+			if av.scales then
+				if av.scales.height then desc.HeightScale = tonumber(av.scales.height) or 1 end
+				if av.scales.width then desc.WidthScale = tonumber(av.scales.width) or 1 end
+				if av.scales.head then desc.HeadScale = tonumber(av.scales.head) or 1 end
+				if av.scales.depth then desc.DepthScale = tonumber(av.scales.depth) or 1 end
+				if av.scales.proportion then desc.ProportionScale = tonumber(av.scales.proportion) or 0 end
+				if av.scales.bodyType then desc.BodyTypeScale = tonumber(av.scales.bodyType) or 0 end
+			end
+
+			local function parse_hex(h)
+				if not h then return nil end
+				if typeof and typeof(h) == "Color3" then return h end
+				if type(h) == "string" then
+					local clean = h:gsub("^#", "")
+					if #clean == 6 and clean:match("^%x+$") then
+						local ok, col = pcall(function() return Color3.fromHex(clean) end)
+						if ok and col then return col end
+					end
+				end
+				return nil
+			end
+
+			local function parse_color(c)
+				if not c then return nil end
+				if typeof and typeof(c) == "Color3" then return c end
+				if type(c) == "string" then
+					local clean = c:gsub("^#", "")
+					if #clean == 6 and clean:match("^%x+$") then
+						local ok, col = pcall(function() return Color3.fromHex(clean) end)
+						if ok and col then return col end
+					end
+					local ok_bc, bc = pcall(function() return BrickColor.new(c) end)
+					if ok_bc and bc then return bc.Color end
+				end
+				if tonumber(c) then
+					local ok_bc, bc = pcall(function() return BrickColor.new(tonumber(c)) end)
+					if ok_bc and bc then return bc.Color end
+				end
+				return nil
+			end
+
+			if av.bodyColor3s then
+				local hc = parse_hex(av.bodyColor3s.headColor3 or av.bodyColor3s.HeadColor3)
+				local tc = parse_hex(av.bodyColor3s.torsoColor3 or av.bodyColor3s.TorsoColor3)
+				local rac = parse_hex(av.bodyColor3s.rightArmColor3 or av.bodyColor3s.RightArmColor3)
+				local lac = parse_hex(av.bodyColor3s.leftArmColor3 or av.bodyColor3s.LeftArmColor3)
+				local rlc = parse_hex(av.bodyColor3s.rightLegColor3 or av.bodyColor3s.RightLegColor3)
+				local llc = parse_hex(av.bodyColor3s.leftLegColor3 or av.bodyColor3s.LeftLegColor3)
+				if hc then desc.HeadColor = hc end
+				if tc then desc.TorsoColor = tc end
+				if rac then desc.RightArmColor = rac end
+				if lac then desc.LeftArmColor = lac end
+				if rlc then desc.RightLegColor = rlc end
+				if llc then desc.LeftLegColor = llc end
+			elseif av.bodyColors then
+				local hc = parse_color(av.bodyColors.headColorId)
+				local tc = parse_color(av.bodyColors.torsoColorId)
+				local rac = parse_color(av.bodyColors.rightArmColorId)
+				local lac = parse_color(av.bodyColors.leftArmColorId)
+				local rlc = parse_color(av.bodyColors.rightLegColorId)
+				local llc = parse_color(av.bodyColors.leftLegColorId)
+				if hc then desc.HeadColor = hc end
+				if tc then desc.TorsoColor = tc end
+				if rac then desc.RightArmColor = rac end
+				if lac then desc.LeftArmColor = lac end
+				if rlc then desc.RightLegColor = rlc end
+				if llc then desc.LeftLegColor = llc end
+			end
+
+			local accTypeMap = {
+				Hat = Enum.AccessoryType.Hat,
+				HairAccessory = Enum.AccessoryType.Hair,
+				FaceAccessory = Enum.AccessoryType.Face,
+				NeckAccessory = Enum.AccessoryType.Neck,
+				ShoulderAccessory = Enum.AccessoryType.Shoulder,
+				FrontAccessory = Enum.AccessoryType.Front,
+				BackAccessory = Enum.AccessoryType.Back,
+				WaistAccessory = Enum.AccessoryType.Waist,
+				TShirtAccessory = Enum.AccessoryType.TShirt,
+				ShirtAccessory = Enum.AccessoryType.Shirt,
+				PantsAccessory = Enum.AccessoryType.Pants,
+				JacketAccessory = Enum.AccessoryType.Jacket,
+				SweaterAccessory = Enum.AccessoryType.Sweater,
+				ShortsAccessory = Enum.AccessoryType.Shorts,
+				DressSkirtAccessory = Enum.AccessoryType.DressSkirt,
+				EyebrowAccessory = Enum.AccessoryType.Eyebrow,
+				EyelashAccessory = Enum.AccessoryType.Eyelash,
+			}
+
+			local accTable = {}
+			if av.assets and type(av.assets) == "table" then
+				for _, asset in ipairs(av.assets) do
+					local aid = tonumber(asset.id)
+					local atype = asset.assetType and asset.assetType.name
+					if aid and atype then
+						if atype == "Shirt" then
+							desc.Shirt = aid
+						elseif atype == "Pants" then
+							desc.Pants = aid
+						elseif atype == "T-Shirt" or atype == "GraphicTShirt" or atype == "TShirt" then
+							desc.GraphicTShirt = aid
+						elseif atype == "Face" then
+							desc.Face = aid
+						elseif atype == "Head" or atype == "DynamicHead" then
+							desc.Head = aid
+						elseif atype == "Torso" then
+							desc.Torso = aid
+						elseif atype == "RightArm" then
+							desc.RightArm = aid
+						elseif atype == "LeftArm" then
+							desc.LeftArm = aid
+						elseif atype == "RightLeg" then
+							desc.RightLeg = aid
+						elseif atype == "LeftLeg" then
+							desc.LeftLeg = aid
+						elseif atype == "ClimbAnimation" then
+							desc.ClimbAnimation = aid
+						elseif atype == "FallAnimation" then
+							desc.FallAnimation = aid
+						elseif atype == "IdleAnimation" then
+							desc.IdleAnimation = aid
+						elseif atype == "JumpAnimation" then
+							desc.JumpAnimation = aid
+						elseif atype == "RunAnimation" then
+							desc.RunAnimation = aid
+						elseif atype == "SwimAnimation" then
+							desc.SwimAnimation = aid
+						elseif atype == "WalkAnimation" then
+							desc.WalkAnimation = aid
+						elseif atype == "MoodAnimation" then
+							desc.MoodAnimation = aid
+						else
+							local accEnum = accTypeMap[atype] or Enum.AccessoryType.Hat
+							local orderNum = asset.meta and tonumber(asset.meta.order)
+							local puffiness = asset.meta and tonumber(asset.meta.puffiness)
+							local isLayered = (asset.meta and asset.meta.isLayered) or (orderNum ~= nil) or (puffiness ~= nil)
+							local entry = {
+								AssetId = aid,
+								AccessoryType = accEnum,
+								Order = orderNum or 0,
+							}
+							if puffiness then entry.Puffiness = puffiness end
+							if isLayered then entry.IsLayered = true end
+							table.insert(accTable, entry)
+						end
+					end
+				end
+			end
+			if #accTable > 0 and desc.SetAccessories then
+				pcall(function() desc:SetAccessories(accTable, true) end)
+			end
+		end)
+
+		return desc
+	end
+
+	local rbm_desc_cache = {}
+	local function load_description_from_rbm(target_str)
+		if not target_str or target_str == "" then return nil end
+		local raw = tostring(target_str):gsub("^[%s*⭐★]+", "")
+		local bracket_stripped = raw:gsub("^%s*%b[]%s*", ""):gsub("%s+%-%s+[^%-]+$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+		local clean_name = bracket_stripped:match("([^/\\]+%.rbm)$") or bracket_stripped:match("([^/\\]+)$") or bracket_stripped
+		if not clean_name:match("%.rbm$") then
+			clean_name = clean_name .. ".rbm"
+		end
+
+		if rbm_desc_cache[clean_name] then
+			return rbm_desc_cache[clean_name]
+		end
+
+		local search_dirs = {
+			library.directory .. "/IngameCopier",
+			library.directory .. "/Character",
+			library.directory .. "/FilePlusPlus",
+			"inactivity/IngameCopier",
+			"inactivity/Character",
+			"inactivity/FilePlusPlus",
+			"assets/Character",
+			"assest/Character",
+			"IngameCopier",
+			"FilePlusPlus",
+			"Character"
+		}
+
+		local content = nil
+
+		-- Direct path check
+		if isfile and isfile(raw) and readfile then
+			local ok, c = pcall(readfile, raw)
+			if ok and c and c ~= "" then content = c end
+		end
+
+		-- Search across all character directories
+		if not content and isfile and readfile then
+			for _, sdir in ipairs(search_dirs) do
+				local test_p = sdir .. "/" .. clean_name
+				if isfile(test_p) then
+					local ok, c = pcall(readfile, test_p)
+					if ok and c and c ~= "" then
+						content = c
+						break
+					end
+				end
+			end
+		end
+
+		-- Search by numeric User ID prefix across directories
+		if not content and isfolder and listfiles and readfile then
+			local num_id = clean_name:match("^(%d+)")
+			if num_id then
+				for _, sdir in ipairs(search_dirs) do
+					if isfolder(sdir) then
+						pcall(function()
+							for _, f in ipairs(listfiles(sdir)) do
+								local base_f = f:match("([^/\\]+%.rbm)$")
+								if base_f and base_f:find(num_id, 1, true) then
+									if isfile(f) then
+										local ok, c = pcall(readfile, f)
+										if ok and c and c ~= "" then
+											content = c
+											break
+										end
+									end
+								end
+							end
+						end)
+						if content then break end
+					end
+				end
+			end
+		end
+
+		-- Fallback to remote GitHub repository
+		if not content and game and game.HttpGet then
+			local gh_url = "https://raw.githubusercontent.com/koli0463/liuuuzuuu/main/assets/Character/" .. clean_name
+			local ok, c = pcall(function() return game:HttpGet(gh_url) end)
+			if ok and c and c ~= "" and not c:find("404: Not Found") then
+				content = c
+				pcall(function()
+					local local_dest = (library.directory .. "/Character/") .. clean_name
+					if writefile then writefile(local_dest, c) end
+				end)
+			end
+		end
+
+		if content and content ~= "" then
+			local ok_dec, data = pcall(function()
+				return game:GetService("HttpService"):JSONDecode(content)
+			end)
+			if ok_dec and type(data) == "table" then
+				local desc = build_description_from_rbm_data(data)
+				if desc then
+					rbm_desc_cache[clean_name] = desc
+					return desc
+				end
+			end
+		end
+
+		return nil
+	end
+
+	-- KORBLOX (HIGH-FIDELITY RESTORATION ENGINE - ZERO BLOATING)
+	-- =========================================================================
+	do_korblox = function(bool)
+		local char = LocalPlayer and LocalPlayer.Character
+		if not char then return end
+
+		local rul = char:FindFirstChild("RightUpperLeg")
+		local rll = char:FindFirstChild("RightLowerLeg")
+		local rf = char:FindFirstChild("RightFoot")
+		local r6_rl = char:FindFirstChild("Right Leg")
+
+		if rul and rll and rf then
+			if bool then
+				if apply_v2uni_korblox then
+					apply_v2uni_korblox(char)
+				end
+			else
+				if revert_v2uni_korblox then
+					revert_v2uni_korblox(char)
+				end
+
+				-- If Custom Character is active and uses a non-Korblox RightLeg package, restore that package's RightLeg mesh
+				if flags["custom_character"] and active_custom_desc and active_custom_desc.RightLeg and active_custom_desc.RightLeg > 0
+					and active_custom_desc.RightLeg ~= 139607718 and active_custom_desc.RightLeg ~= 139607671 and active_custom_desc.RightLeg ~= 9598310133
+				then
+					task.spawn(function()
+						local res = cached_get_obj(active_custom_desc.RightLeg)
+						if not char or not char.Parent then return end
+						if res and #res > 0 then
+							local pkgParts = extract_r15_package_parts(res[1])
+							for _, child in ipairs(pkgParts) do
+								local charPart = char:FindFirstChild(child.Name)
+								if charPart and charPart:IsA("MeshPart") then
+									pcall(function() charPart:ApplyMesh(child) end)
+									charPart.MeshId = child.MeshId
+									charPart.TextureID = child.TextureID
+									charPart.Transparency = 0
+								end
+							end
+							align_joints(char)
+						end
+					end)
+				end
+			end
+		elseif r6_rl then
+			if bool then
+				local cm = char:FindFirstChild("KorbloxCharacterMesh") or Instance.new("CharacterMesh")
+				cm.Name = "KorbloxCharacterMesh"
+				cm.BodyPart = Enum.BodyPart.RightLeg
+				cm.MeshId = 101851696
+				cm.OverlayTextureId = 902843398
+				cm.Parent = char
+			else
+				local cm = char:FindFirstChild("KorbloxCharacterMesh")
+				if cm then safe_destroy_item(cm) end
+			end
+		end
+	end
+		local ENUM_TO_SHORT_TAG = {
+			[Enum.AccessoryType.Hat] = "Hat",
+			[Enum.AccessoryType.Hair] = "Hair",
+			[Enum.AccessoryType.Face] = "Face",
+			[Enum.AccessoryType.Neck] = "Neck",
+			[Enum.AccessoryType.Shoulder] = "Shoulder",
+			[Enum.AccessoryType.Front] = "Front",
+			[Enum.AccessoryType.Back] = "Back",
+			[Enum.AccessoryType.Waist] = "Waist",
+			[Enum.AccessoryType.TShirt] = "3D-TShirt",
+			[Enum.AccessoryType.Shirt] = "3D-Shirt",
+			[Enum.AccessoryType.Pants] = "3D-Pants",
+			[Enum.AccessoryType.Jacket] = "Jacket",
+			[Enum.AccessoryType.Sweater] = "Sweater",
+			[Enum.AccessoryType.Shorts] = "Shorts",
+			[Enum.AccessoryType.DressSkirt] = "Dress",
+			[Enum.AccessoryType.Eyebrow] = "Eyebrow",
+			[Enum.AccessoryType.Eyelash] = "Eyelash",
+		}
+
+		local ENUM_TO_RBM_NAME = {
+			[Enum.AccessoryType.Hat] = "Hat",
+			[Enum.AccessoryType.Hair] = "HairAccessory",
+			[Enum.AccessoryType.Face] = "FaceAccessory",
+			[Enum.AccessoryType.Neck] = "NeckAccessory",
+			[Enum.AccessoryType.Shoulder] = "ShoulderAccessory",
+			[Enum.AccessoryType.Front] = "FrontAccessory",
+			[Enum.AccessoryType.Back] = "BackAccessory",
+			[Enum.AccessoryType.Waist] = "WaistAccessory",
+			[Enum.AccessoryType.TShirt] = "TShirtAccessory",
+			[Enum.AccessoryType.Shirt] = "ShirtAccessory",
+			[Enum.AccessoryType.Pants] = "PantsAccessory",
+			[Enum.AccessoryType.Jacket] = "JacketAccessory",
+			[Enum.AccessoryType.Sweater] = "SweaterAccessory",
+			[Enum.AccessoryType.Shorts] = "ShortsAccessory",
+			[Enum.AccessoryType.DressSkirt] = "DressSkirtAccessory",
+			[Enum.AccessoryType.Eyebrow] = "EyebrowAccessory",
+			[Enum.AccessoryType.Eyelash] = "EyelashAccessory",
+		}
+
+		local RBM_NAME_TO_SHORT_TAG = {
+			["Hat"] = "Hat", ["HairAccessory"] = "Hair", ["FaceAccessory"] = "Face",
+			["NeckAccessory"] = "Neck", ["ShoulderAccessory"] = "Shoulder",
+			["FrontAccessory"] = "Front", ["BackAccessory"] = "Back", ["WaistAccessory"] = "Waist",
+			["TShirtAccessory"] = "3D-TShirt", ["ShirtAccessory"] = "3D-Shirt", ["PantsAccessory"] = "3D-Pants",
+			["JacketAccessory"] = "Jacket", ["SweaterAccessory"] = "Sweater", ["ShortsAccessory"] = "Shorts",
+			["DressSkirtAccessory"] = "Dress", ["EyebrowAccessory"] = "Eyebrow", ["EyelashAccessory"] = "Eyelash",
+			["Shirt"] = "Shirt", ["Pants"] = "Pants", ["TShirt"] = "T-Shirt",
+			["Face"] = "Face", ["Head"] = "Head", ["Torso"] = "Torso",
+			["RightArm"] = "RightArm", ["LeftArm"] = "LeftArm",
+			["RightLeg"] = "RightLeg", ["LeftLeg"] = "LeftLeg",
+			["IdleAnimation"] = "Anim", ["WalkAnimation"] = "Anim", ["RunAnimation"] = "Anim",
+			["JumpAnimation"] = "Anim", ["FallAnimation"] = "Anim", ["ClimbAnimation"] = "Anim", ["SwimAnimation"] = "Anim",
+		}
+
+		local function c3_to_hex(col)
+			if typeof(col) ~= "Color3" then return "#FFFFFF" end
+			return string.format("#%02X%02X%02X",
+				math.clamp(math.round(col.R * 255), 0, 255),
+				math.clamp(math.round(col.G * 255), 0, 255),
+				math.clamp(math.round(col.B * 255), 0, 255)
+			)
+		end
+
+		local function clean_item_name(rawName)
+			local s = tostring(rawName or "")
+			local inside = s:match("^Accessory%s*%(%s*(.-)%s*%)$")
+			if inside and inside ~= "" then return inside end
+			local prefix = s:match("^Accessory%s*%(?%s*(.-)%s*%)?$")
+			if prefix and prefix ~= "" then return prefix end
+			return s
+		end
+
+		local item_name_cache = {}
+		local pending_name_fetches = {}
+		local name_fetch_listeners = {}
+		local schedule_inspect_ui_refresh = nil
+
+		local function resolve_product_name(assetId, fallback, on_resolved_cb)
+			local num = tonumber(assetId)
+			if not num or num <= 0 then return fallback or "Item" end
+			if item_name_cache[num] then
+				if on_resolved_cb then
+					task.defer(on_resolved_cb, item_name_cache[num])
+				end
+				return item_name_cache[num]
+			end
+			if on_resolved_cb then
+				name_fetch_listeners[num] = name_fetch_listeners[num] or {}
+				table.insert(name_fetch_listeners[num], on_resolved_cb)
+			end
+			if not pending_name_fetches[num] then
+				pending_name_fetches[num] = true
+				task.spawn(function()
+					local ok, info = pcall(function() return MarketplaceService:GetProductInfo(num) end)
+					if ok and info and info.Name and info.Name ~= "" then
+						item_name_cache[num] = info.Name
+						local cbs = name_fetch_listeners[num]
+						if cbs then
+							for _, cb in ipairs(cbs) do
+								pcall(cb, info.Name)
+							end
+							name_fetch_listeners[num] = nil
+						end
+					end
+					pending_name_fetches[num] = nil
+				end)
+			end
+			return (fallback and fallback ~= "" and fallback) or ("Asset_" .. tostring(num))
+		end
+
+		-- Extract complete Outfit from any Character Model (Supports both R15 and R6)
+		local function extract_character_outfit(targetChar, targetPlr)
+			if not targetChar or not targetChar:IsA("Model") then return nil, nil, {}, "", {} end
+			local hum = targetChar:FindFirstChildOfClass("Humanoid")
+			if not hum then return nil, nil, {}, "", {} end
+
+			targetPlr = targetPlr or game:GetService("Players"):GetPlayerFromCharacter(targetChar)
+
+			local ok, desc = pcall(function() return hum:GetAppliedDescription() end)
+			local has_items = ok and desc and (#desc:GetAccessories(true) > 0 or (desc.Shirt and desc.Shirt > 0) or (desc.Pants and desc.Pants > 0))
+			if (not ok or not desc or not has_items) and targetPlr then
+				pcall(function()
+					local Players = game:GetService("Players")
+					local pdesc = Players:GetHumanoidDescriptionFromUserId(targetPlr.UserId)
+					if pdesc then desc = pdesc end
+				end)
+			end
+			if not desc then
+				desc = Instance.new("HumanoidDescription")
+			end
+
+			local charShirt = targetChar:FindFirstChildOfClass("Shirt")
+			local charPants = targetChar:FindFirstChildOfClass("Pants")
+			local charGraphic = targetChar:FindFirstChildOfClass("ShirtGraphic")
+
+			if charShirt and charShirt.ShirtTemplate ~= "" then
+				desc:SetAttribute("NVL_ShirtTemplate", charShirt.ShirtTemplate)
+				if not desc.Shirt or desc.Shirt == 0 then
+					desc.Shirt = tonumber(charShirt.ShirtTemplate:match("%d+")) or 0
+				end
+			end
+			if charPants and charPants.PantsTemplate ~= "" then
+				desc:SetAttribute("NVL_PantsTemplate", charPants.PantsTemplate)
+				if not desc.Pants or desc.Pants == 0 then
+					desc.Pants = tonumber(charPants.PantsTemplate:match("%d+")) or 0
+			end
+			end
+			if charGraphic and charGraphic.Graphic ~= "" then
+				desc:SetAttribute("NVL_TShirtGraphic", charGraphic.Graphic)
+				if not desc.GraphicTShirt or desc.GraphicTShirt == 0 then
+					desc.GraphicTShirt = tonumber(charGraphic.Graphic:match("%d+")) or 0
+				end
+			end
+
+			local rul = targetChar:FindFirstChild("RightUpperLeg")
+			local r6_k = targetChar:FindFirstChild("KorbloxCharacterMesh")
+			local is_korblox = (
+				desc.RightLeg == 139607718
+				or desc.RightLeg == 139607671
+				or desc.RightLeg == 9598310133
+				or (rul and rul:IsA("MeshPart") and rul.MeshId:find("9598310133") ~= nil)
+				or (r6_k ~= nil)
+			)
+			-- Check R6 CharacterMeshes for Korblox or other R6 body packages
+			for _, ch in ipairs(targetChar:GetChildren()) do
+				if ch:IsA("CharacterMesh") and ch.MeshId > 0 then
+					if ch.MeshId == 101851696 then
+						is_korblox = true
+						desc.RightLeg = 139607718
+					elseif ch.BodyPart == Enum.BodyPart.Torso and (not desc.Torso or desc.Torso == 0) then
+						desc.Torso = (ch.MeshId == 48112070 and 82987757) or ch.MeshId
+					elseif ch.BodyPart == Enum.BodyPart.LeftArm and (not desc.LeftArm or desc.LeftArm == 0) then
+						desc.LeftArm = (ch.MeshId == 83001137 and 86499716) or ch.MeshId
+					elseif ch.BodyPart == Enum.BodyPart.RightArm and (not desc.RightArm or desc.RightArm == 0) then
+						desc.RightArm = (ch.MeshId == 83001181 and 86499698) or ch.MeshId
+					elseif ch.BodyPart == Enum.BodyPart.LeftLeg and (not desc.LeftLeg or desc.LeftLeg == 0) then
+						desc.LeftLeg = (ch.MeshId == 81628361 and 86499708) or ch.MeshId
+					elseif ch.BodyPart == Enum.BodyPart.RightLeg and (not desc.RightLeg or desc.RightLeg == 0) then
+						desc.RightLeg = (ch.MeshId == 81628308 and 86499753) or ch.MeshId
+					end
+				end
+			end
+			if is_korblox then
+				desc.RightLeg = 139607718
+			end
+
+			local charHead = targetChar:FindFirstChild("Head")
+			local is_headless = (
+				desc.Head == 134082579
+				or desc.Head == 134082578
+				or desc.Head == 15093053680
+				or (charHead and charHead:IsA("MeshPart") and charHead.MeshId:find("134079402"))
+				or (charHead and charHead:FindFirstChildOfClass("SpecialMesh") and (charHead:FindFirstChildOfClass("SpecialMesh").MeshId:find("134079402") or charHead:FindFirstChildOfClass("SpecialMesh").Scale == Vector3.zero))
+				or (targetChar ~= LocalPlayer.Character and charHead and charHead.Transparency > 0.9)
+			) and true or false
+			if is_headless and (not desc.Head or desc.Head == 0) then
+				desc.Head = 134082579
+			end
+			if charHead and not is_headless then
+				local faceDecal = charHead:FindFirstChild("face") or charHead:FindFirstChild("Face") or charHead:FindFirstChildOfClass("Decal")
+				if faceDecal and faceDecal:IsA("Decal") and faceDecal.Texture ~= "" then
+					desc:SetAttribute("NVL_FaceTexture", faceDecal.Texture)
+					if not desc.Face or desc.Face == 0 then
+						desc.Face = tonumber(faceDecal.Texture:match("%d+")) or 0
+					end
+				end
+			end
+
+			local ut = targetChar:FindFirstChild("UpperTorso")
+			if (not desc.Torso or desc.Torso == 0) and ut and ut:IsA("MeshPart") then
+				if ut.MeshId:find("75250324413064") then
+					desc.Torso = 115745153758680
+				elseif ut.MeshId:find("7430071038") or ut.MeshId:find("82987757") then
+					desc.Torso = 82987757
+				end
+			end
+
+			local ra = targetChar:FindFirstChild("RightUpperArm")
+			if (not desc.RightArm or desc.RightArm == 0) and ra and ra:IsA("MeshPart") then
+				if ra.MeshId:find("8997173999") or ra.MeshId:find("7430071041") then
+					desc.RightArm = 86499698
+				end
+			end
+
+			local la = targetChar:FindFirstChild("LeftUpperArm")
+			if (not desc.LeftArm or desc.LeftArm == 0) and la and la:IsA("MeshPart") then
+				if la.MeshId:find("8997174089") or la.MeshId:find("7430071044") then
+					desc.LeftArm = 86499716
+				end
+			end
+
+			local ll = targetChar:FindFirstChild("LeftUpperLeg")
+			if (not desc.LeftLeg or desc.LeftLeg == 0) and ll and ll:IsA("MeshPart") then
+				if ll.MeshId:find("7430071065") or ll.MeshId:find("8997173925") then
+					desc.LeftLeg = 86499708
+				end
+			end
+
+			local bc = targetChar:FindFirstChildOfClass("BodyColors")
+			if bc then
+				desc.HeadColor = bc.HeadColor3
+				desc.TorsoColor = bc.TorsoColor3
+				desc.LeftArmColor = bc.LeftArmColor3
+				desc.RightArmColor = bc.RightArmColor3
+				desc.LeftLegColor = bc.LeftLegColor3
+				desc.RightLegColor = bc.RightLegColor3
+			end
+
+			local animate = targetChar:FindFirstChild("Animate")
+			if animate then
+				local function extractSlotId(slotName)
+					local f = animate:FindFirstChild(slotName)
+					if f then
+						for _, c in ipairs(f:GetChildren()) do
+							if c:IsA("Animation") and c.AnimationId ~= "" then
+								local num = tonumber(c.AnimationId:match("%d+"))
+								if num and num > 0 then return num end
+							end
+						end
+					end
+					return nil
+				end
+				if not desc.IdleAnimation or desc.IdleAnimation == 0 then desc.IdleAnimation = extractSlotId("idle") or 10921230744 end
+				if not desc.WalkAnimation or desc.WalkAnimation == 0 then desc.WalkAnimation = extractSlotId("walk") or 10921240218 end
+				if not desc.RunAnimation or desc.RunAnimation == 0 then desc.RunAnimation = extractSlotId("run") or 10921240218 end
+				if not desc.JumpAnimation or desc.JumpAnimation == 0 then desc.JumpAnimation = extractSlotId("jump") or 10921242013 end
+				if not desc.FallAnimation or desc.FallAnimation == 0 then desc.FallAnimation = extractSlotId("fall") or 10921241244 end
+			end
+
+			local rbmAssets = {}
+			local inspectList = {}
+			local rawIdList = {}
+			local nameToIdMap = {}
+			local processed_ids = {}
+
+			local function addEntry(id, rbmType, tag, displayLabel, orderNum, puffiness, isLayered)
+				local num = tonumber(id)
+				if num and num > 0 and not processed_ids[num] then
+					processed_ids[num] = true
+					local cleanLabel = clean_item_name(displayLabel)
+					if not cleanLabel or cleanLabel == "" or cleanLabel == tag or cleanLabel == rbmType then
+						cleanLabel = tag
+					end
+					local realName = item_name_cache[num] or (cleanLabel ~= tag and cleanLabel) or resolve_product_name(num, cleanLabel, function(resolved)
+						if schedule_inspect_ui_refresh then
+							schedule_inspect_ui_refresh()
+						end
+					end)
+					local formatted = string.format("[%s] %s", tag or rbmType, realName)
+
+					local item = { id = num, name = realName, assetType = { name = rbmType } }
+					local meta = {}
+					if orderNum then meta.order = orderNum end
+					if puffiness then meta.puffiness = puffiness end
+					if isLayered then meta.isLayered = isLayered end
+					if next(meta) ~= nil then item.meta = meta end
+					table.insert(rbmAssets, item)
+
+					table.insert(inspectList, formatted)
+					table.insert(rawIdList, tostring(num))
+					nameToIdMap[formatted] = tostring(num)
+					nameToIdMap[realName] = tostring(num)
+					nameToIdMap[tostring(num)] = tostring(num)
+				end
+			end
+
+			-- 1. Body & Limbs
+			if desc.Head and desc.Head > 0 then addEntry(desc.Head, "Head", "Head", is_headless and "Headless Head" or "Head") end
+			if desc.Torso and desc.Torso > 0 then addEntry(desc.Torso, "Torso", "Torso", "Torso Package") end
+			if desc.LeftArm and desc.LeftArm > 0 then addEntry(desc.LeftArm, "LeftArm", "LeftArm", "Left Arm Package") end
+			if desc.RightArm and desc.RightArm > 0 then addEntry(desc.RightArm, "RightArm", "RightArm", "Right Arm Package") end
+			if desc.LeftLeg and desc.LeftLeg > 0 then addEntry(desc.LeftLeg, "LeftLeg", "LeftLeg", "Left Leg Package") end
+			if desc.RightLeg and desc.RightLeg > 0 then addEntry(desc.RightLeg, "RightLeg", "RightLeg", is_korblox and "Korblox Deathspeaker Right Leg" or "Right Leg Package") end
+
+			-- 2. Clothing
+			if desc.Shirt and desc.Shirt > 0 then
+				addEntry(desc.Shirt, "Shirt", "Shirt", "Shirt")
+			end
+			if desc.Pants and desc.Pants > 0 then
+				addEntry(desc.Pants, "Pants", "Pants", "Pants")
+			end
+			if desc.GraphicTShirt and desc.GraphicTShirt > 0 then
+				addEntry(desc.GraphicTShirt, "TShirt", "T-Shirt", "T-Shirt")
+			end
+			if desc.Face and desc.Face > 0 then
+				addEntry(desc.Face, "Face", "Face", "Face")
+			end
+
+			-- 3. Accessories (Sync live character accessories, WrapLayer order/puffiness, and accurate layered types)
+			local combinedAccSpecs = {}
+			local char_accessories_by_id = {}
+			for _, item in ipairs(targetChar:GetChildren()) do
+				if item:IsA("Accessory") then
+					local aid = tonumber(item:GetAttribute("AssetId") or item:GetAttribute("NVL_Wardrobe_ID"))
+					local handle = item:FindFirstChild("Handle")
+					if not aid and handle then
+						local sm = handle:FindFirstChildOfClass("SpecialMesh")
+						if sm and sm.MeshId ~= "" then aid = tonumber(sm.MeshId:match("%d+"))
+						elseif handle:IsA("MeshPart") and handle.MeshId ~= "" then aid = tonumber(handle.MeshId:match("%d+")) end
+					end
+					if aid then
+						char_accessories_by_id[aid] = item
+					end
+				end
+			end
+
+			local ok_acc, accs = pcall(function() return desc:GetAccessories(true) end)
+			if ok_acc and type(accs) == "table" and #accs > 0 then
+				for _, a in ipairs(accs) do
+					local rbmName = ENUM_TO_RBM_NAME[a.AccessoryType] or "Hat"
+					local tag = ENUM_TO_SHORT_TAG[a.AccessoryType] or "Acc"
+					local liveAcc = char_accessories_by_id[a.AssetId]
+					local liveHandle = liveAcc and liveAcc:FindFirstChild("Handle")
+					local liveWl = liveHandle and liveHandle:FindFirstChildOfClass("WrapLayer")
+					local orderNum = a.Order or (liveWl and liveWl.Order) or nil
+					local puffiness = a.Puffiness or (liveWl and liveWl.Puffiness) or nil
+					local isLayered = (a.IsLayered == true) or (liveWl ~= nil)
+					local displayLabel = (liveAcc and clean_item_name(liveAcc.Name)) or tag
+					addEntry(a.AssetId, rbmName, tag, displayLabel, orderNum, puffiness, isLayered)
+					table.insert(combinedAccSpecs, {
+						AssetId = a.AssetId,
+						AccessoryType = a.AccessoryType,
+						Order = orderNum or (#combinedAccSpecs + 1),
+						Puffiness = puffiness,
+						IsLayered = isLayered,
+					})
+				end
+			end
+
+			for _, item in ipairs(targetChar:GetChildren()) do
+				if item:IsA("Accessory") then
+					local rawName = clean_item_name(item.Name)
+					local aid = tonumber(item:GetAttribute("AssetId") or item:GetAttribute("NVL_Wardrobe_ID"))
+					local handle = item:FindFirstChild("Handle")
+					if not aid and handle then
+						local sm = handle:FindFirstChildOfClass("SpecialMesh")
+						if sm and sm.MeshId ~= "" then aid = tonumber(sm.MeshId:match("%d+"))
+						elseif handle:IsA("MeshPart") and handle.MeshId ~= "" then aid = tonumber(handle.MeshId:match("%d+")) end
+					end
+
+					local detectedTag = "Acc"
+					local detectedEnum = item.AccessoryType or Enum.AccessoryType.Hat
+					local liveWl = handle and handle:FindFirstChildOfClass("WrapLayer")
+					local isLayered = (liveWl ~= nil)
+					local orderNum = (liveWl and liveWl.Order) or nil
+					local puffiness = (liveWl and liveWl.Puffiness) or nil
+
+					if liveWl then
+						local lname = item.Name:lower()
+						if item.AccessoryType and item.AccessoryType ~= Enum.AccessoryType.Unknown and item.AccessoryType ~= Enum.AccessoryType.Hat then
+							detectedEnum = item.AccessoryType
+							detectedTag = ENUM_TO_SHORT_TAG[detectedEnum] or "Layered"
+						elseif lname:find("sleeve") or lname:find("jacket") or lname:find("coat") then
+							detectedEnum = Enum.AccessoryType.Jacket
+							detectedTag = "Jacket"
+						elseif lname:find("sweater") or lname:find("cardigan") or lname:find("hoodie") then
+							detectedEnum = Enum.AccessoryType.Sweater
+							detectedTag = "Sweater"
+						elseif lname:find("shirt") or lname:find("top") then
+							detectedEnum = Enum.AccessoryType.Shirt
+							detectedTag = "3D-Shirt"
+						elseif lname:find("pant") or lname:find("jean") then
+							detectedEnum = Enum.AccessoryType.Pants
+							detectedTag = "3D-Pants"
+						elseif lname:find("skirt") or lname:find("dress") then
+							detectedEnum = Enum.AccessoryType.DressSkirt
+							detectedTag = "Dress"
+						else
+							detectedEnum = Enum.AccessoryType.Jacket
+							detectedTag = "Jacket"
+						end
+					else
+						if item:FindFirstChild("HairAttachment", true) then detectedTag = "Hair"; detectedEnum = Enum.AccessoryType.Hair
+						elseif item:FindFirstChild("HatAttachment", true) then detectedTag = "Hat"; detectedEnum = Enum.AccessoryType.Hat
+						elseif item:FindFirstChild("FaceCenterAttachment", true) or item:FindFirstChild("FaceFrontAttachment", true) then detectedTag = "Face"; detectedEnum = Enum.AccessoryType.Face
+						elseif item:FindFirstChild("NeckAttachment", true) then detectedTag = "Neck"; detectedEnum = Enum.AccessoryType.Neck
+						elseif item:FindFirstChild("WaistCenterAttachment", true) or item:FindFirstChild("WaistBackAttachment", true) then detectedTag = "Waist"; detectedEnum = Enum.AccessoryType.Waist
+						elseif item:FindFirstChild("RightShoulderAttachment", true) or item:FindFirstChild("LeftShoulderAttachment", true) then detectedTag = "Shoulder"; detectedEnum = Enum.AccessoryType.Shoulder
+						elseif item:FindFirstChild("BodyBackAttachment", true) then detectedTag = "Back"; detectedEnum = Enum.AccessoryType.Back
+						end
+					end
+
+					if aid and aid > 1000 and not processed_ids[aid] then
+						local rbmName = ENUM_TO_RBM_NAME[detectedEnum] or "Hat"
+						addEntry(aid, rbmName, detectedTag, rawName, orderNum, puffiness, isLayered)
+						table.insert(combinedAccSpecs, {
+							AssetId = aid,
+							AccessoryType = detectedEnum,
+							Order = orderNum or (#combinedAccSpecs + 1),
+							Puffiness = puffiness,
+							IsLayered = isLayered,
+						})
+					end
+				end
+			end
+			if #combinedAccSpecs > 0 and desc.SetAccessories then
+				pcall(function() desc:SetAccessories(combinedAccSpecs, true) end)
+			end
+
+			-- 4. Animations
+			if desc.IdleAnimation and desc.IdleAnimation > 0 then addEntry(desc.IdleAnimation, "IdleAnimation", "Anim", "Idle Animation") end
+			if desc.WalkAnimation and desc.WalkAnimation > 0 then addEntry(desc.WalkAnimation, "WalkAnimation", "Anim", "Walk Animation") end
+			if desc.RunAnimation and desc.RunAnimation > 0 then addEntry(desc.RunAnimation, "RunAnimation", "Anim", "Run Animation") end
+			if desc.JumpAnimation and desc.JumpAnimation > 0 then addEntry(desc.JumpAnimation, "JumpAnimation", "Anim", "Jump Animation") end
+			if desc.FallAnimation and desc.FallAnimation > 0 then addEntry(desc.FallAnimation, "FallAnimation", "Anim", "Fall Animation") end
+
+			local rbmPayload = {
+				avatarData = {
+					scales = {
+						height = desc.HeightScale, width = desc.WidthScale,
+						head = desc.HeadScale, depth = desc.DepthScale,
+						proportion = desc.ProportionScale, bodyType = desc.BodyTypeScale,
+					},
+					bodyColor3s = {
+						headColor3 = c3_to_hex(desc.HeadColor),
+						torsoColor3 = c3_to_hex(desc.TorsoColor),
+						rightArmColor3 = c3_to_hex(desc.RightArmColor),
+						leftArmColor3 = c3_to_hex(desc.LeftArmColor),
+						rightLegColor3 = c3_to_hex(desc.RightLegColor),
+						leftLegColor3 = c3_to_hex(desc.LeftLegColor),
+					},
+					assets = rbmAssets,
+				}
+			}
+
+			return desc, rbmPayload, inspectList, table.concat(rawIdList, ", "), nameToIdMap
+		end
+
+	local default_wardrobe_catalog = {
+		["1. Accessories"] = {
+			["Head"] = {
+				{ name = "Blue Kawaii Cat Earmuffs", id = "13998107412" },
+				{ name = "Kawaii Happy Nyan Face - Blue", id = "16724001949" },
+				{ name = "Earl of the Federation", id = "146134358" },
+				{ name = "(^^) fairycore babys breath", id = "74456484274389" },
+				{ name = "Bunny Ears", id = "112639760513612" },
+				{ name = "Bow cute", id = "78306465669965" },
+				{ name = "Cute Winter Earmufs w Bows In Blue", id = "112846298130522" },
+				{ name = "cute angelic halo with bows  (white)", id = "88910978618761" },
+				{ name = "Cute Silly Boy Shark Hood", id = "17665157607" },
+				{ name = "Cute silly cat box on top of head black", id = "17538526624" },
+				{ name = "Cat Ears", id = "12171969688" },
+				{ name = "Black Ruffle Hat", id = "6598332297" },
+				{ name = "Sleep Expression", id = "16107564886" },
+				{ name = "Cutesy Pink Sailor Paw Bow Hat", id = "79087523351682" },
+				{ name = "cute pink heart struck miffy bunny w bow", id = "79633643165182" },
+				{ name = "Easter Bunny Ears White", id = "15885627928" },
+				{ name = "Pink Dollette Lace Coquette Headband", id = "75280716570714" },
+				{ name = "Kawaii Fluffy Cat Ears + Piercings And Bows", id = "18789230826" },
+				{ name = "Red Void Star", id = "1191135761" },
+				{ name = "Confetti Leaf Crown", id = "17081325399" },
+				{ name = "White Sparkle Time Fedora", id = "1016143686" },
+				{ name = "Cute Rabbit Hat with long ears", id = "11979364434" },
+				{ name = "Frozen Horns of the Frigid Planes", id = "74891470" },
+				{ name = "Silver King of the Night", id = "439945661" },
+				{ name = ".   pink sakura addon for stormbreak horns", id = "100131191240063" },
+				{ name = "The Classic ROBLOX Fedora", id = "1029025" },
+				{ name = "The Void Star", id = "1125510" },
+				{ name = "cute black kitty ears filter", id = "85925973351261" },
+				{ name = "[EMMISIVE] pretty glowing princess tiara", id = "127718832615720" },
+				{ name = "Ribbons", id = "13071451260" },
+				{ name = ": kawaii kitten maid ruffle headress with bow", id = "136426172848342" },
+				{ name = "Sky Blue Sparkle Time Fedora", id = "493476042" },
+				{ name = "Beloved Cupids Rose Tiara - pink/silver", id = "78805278763856" },
+				{ name = "Valentines", id = "92344332433000" },
+				{ name = "Angelic Valentines cupids arrow - pink/silver", id = "116878966817387" },
+				{ name = "pink ribbon + cute heart clip", id = "127756161469740" },
+				{ name = "Crown Angel Wings White", id = "103328121341912" },
+				{ name = "Dark Royal Crown", id = "4962607618" },
+				{ name = "Extreme Spiked Headphones", id = "111328258730652" },
+				{ name = "Lace Kitty Maid Bow Heart Bonnet [Blue/White]", id = "14032998439" },
+				{ name = "cute christmas cat ears in blue n white w bows", id = "104586353770043" },
+				{ name = "Opal King of the Night", id = "101724952386134" },
+				{ name = "CW Ultimate: Ruby Rapture", id = "583635712" },
+				{ name = "Bloom spring hood - pink (left)", id = "71713364447558" },
+				{ name = "Glasses", id = "76546982491357" },
+				{ name = "Downfall Cowlick [Bright Red]", id = "11705406104" },
+				{ name = "Black Dog Ears", id = "13840553897" },
+				{ name = "White bow", id = "18313526640" },
+				{ name = "Oversized White Neko Hood", id = "4584969837" },
+				{ name = "Downfall Cowlick [Deep Purple]", id = "12993037239" },
+				{ name = "Black Cowboy Hat With Rings", id = "108251161902684" },
+				{ name = "Sweet Face Doll - Purple Eyes", id = "109604811986070" },
+				{ name = "Sweet Closed Eyes Smile (White)", id = "12864330209" },
+				{ name = "kawaii baby pink pastel bow headband", id = "14027730224" },
+				{ name = "Downfall Cowlick [Dark Red]", id = "12563952028" },
+				{ name = "kawaii star headphones pink", id = "15727311265" },
+				{ name = "Icey Blue and White Angel Halo", id = "93026819082827" },
+				{ name = "Goth buckle", id = "96358164266179" },
+				{ name = "White Ram Horns", id = "13128026003" },
+				{ name = "moe vkei black goth cat hat", id = "70623712098829" },
+				{ name = "kawaii light pink low droopy cat ears", id = "102501479145224" },
+				{ name = "White Pink Fluffy Bunny Ears (Original!)", id = "12728195237" },
+				{ name = "kitsune mask (black/white)", id = "17345211942" },
+				{ name = "Blue Japenese Koi Shark [Ears]", id = "92493817603615" },
+				{ name = "Blue Japenese Koi Shark [Fluff]", id = "130550146575802" },
+				{ name = "emo stitched dead pastel goth bat bunny hood", id = "73479528371976" },
+				{ name = "Goth Punk Spiked Black Cat Ears", id = "130362290854072" },
+				{ name = "Raised Y2k Punk Glasses (Hot Pink)", id = "136438738321385" },
+				{ name = "Cute Head Ribbon(Black)", id = "13156797522" },
+				{ name = "Black Glasses", id = "131424927075291" },
+				{ name = "Ears Shark Black - White [ Shiny ]", id = "137519086744741" },
+			},
+			["Face"] = {
+				{ name = "Low Glasses", id = "14315978454" },
+				{ name = "Kawaii pastel blue confetti decora face filter", id = "101283013151949" },
+				{ name = "Glasses", id = "116052871274191" },
+				{ name = "Low eye glasses + Beauty mole *Black*", id = "16038757526" },
+				{ name = "Smile Mouth (3D)", id = "12927374623" },
+				{ name = "sad teary anime girl drawing", id = "89006067340861" },
+				{ name = "(low) pink nurse eyepatch", id = "16234549573" },
+				{ name = "Easter", id = "120646269220332" },
+				{ name = "eyelashes", id = "17446787330" },
+				{ name = "baddie lashes", id = "18475615867" },
+				{ name = "cute gloomy bear sticky note in black", id = "100658260642141" },
+				{ name = "black cutesy bow sparkle aura", id = "123289164352206" },
+				{ name = "Glowing Emissive Black Heart Sparkle Confetti", id = "111135160300038" },
+				{ name = "Realistic Face Bandage Blindfold White", id = "77447359811349" },
+				{ name = "White Gothic Lace Blindfold w/ Charm", id = "108197702186154" },
+				{ name = "CROSS EARRINGS", id = "15716540044" },
+				{ name = ": (low) light pink jelly glasses with bow", id = "15632819149" },
+				{ name = "Low Droopy Kitty Glasses w/ Pink Bow in Black", id = "14365048863" },
+				{ name = ": bow aura kawaii sparkle black", id = "103268826265834" },
+				{ name = "Heart Face Add-On", id = "93022207710023" },
+				{ name = "Colorable Eyes Pompous Face - White", id = "108167808231219" },
+				{ name = "Chibi Sparkling Doll Face  White", id = "123478680906069" },
+				{ name = "cute confused chibi mask", id = "113836391524843" },
+				{ name = "Blush Sticker II", id = "10790010186" },
+				{ name = "Cute Sleepy Eyebags", id = "11683740671" },
+				{ name = "Low Thin Round Glasses Black", id = "12014310349" },
+				{ name = "Blush", id = "12726674231" },
+				{ name = "Black Lace Blindfold", id = "123364166861547" },
+				{ name = "black mustache", id = "78989566349825" },
+				{ name = "Soft Light Blue Anime Droopy Eyes - White", id = "106064027871379" },
+				{ name = "Round Glasses", id = "91523480111671" },
+				{ name = "Summer", id = "77249836235469" },
+				{ name = "Chibi Doll Face Mask", id = "17248000567" },
+				{ name = "gyaru lashes", id = "123748362986025" },
+				{ name = "serene lashes (pink)", id = "124360366746271" },
+			},
+			["Neck"] = {
+				{ name = "tropical summer necklace", id = "14098900300" },
+				{ name = "Neck (Chibi Doll Girl)", id = "15348443679" },
+				{ name = "gothic ruffle choker w gem + necklace 3.0 white", id = "118327935735436" },
+				{ name = "Chibi Doll Girl Neck+necklace", id = "73939185309615" },
+				{ name = ": (3.0) kawaii black collar w/ giant bell", id = "113299753922459" },
+				{ name = "Blue Lace Choker 3.0", id = "14851274666" },
+				{ name = "3.0 Pink Lace Choker w Bow", id = "101877424285616" },
+				{ name = "Chibi Doll Girl Neck3", id = "15653723118" },
+				{ name = "studded gothic emo choker in black", id = "70664337553437" },
+				{ name = "Lunaa Necklace 3.0", id = "76393488653539" },
+				{ name = "3.0 Cute Kawaii White And Pink Ruffle Heart Choker", id = "17401857636" },
+				{ name = "luna", id = "112929142933164" },
+				{ name = "pastel pink collar w/ bell", id = "91101354426138" },
+				{ name = "rem cute kawaii maid blue ribbon collar", id = "84333719480265" },
+				{ name = "gothic ruffle choker w flower & cross black", id = "87200806546550" },
+				{ name = "Y2K Triple Layered Necklace", id = "15135125473" },
+				{ name = "black miffy choker", id = "105365558470485" },
+				{ name = "[] Blooming Petals [3.0] - Pink", id = "117427154061327" },
+				{ name = "cute bunny ruffle collar (white)", id = "91823423083327" },
+				{ name = "black cat collar", id = "132695226278420" },
+				{ name = "Simple Butterfly Drippy Necklace", id = "70426629957671" },
+				{ name = "*AWEE* darling bunni collar (**)", id = "126418796299292" },
+				{ name = "Y2K Star Necklace (White)", id = "106391512510357" },
+				{ name = "maid: french collar", id = "17439899832" },
+				{ name = "black adorable emo spikey choker", id = "75738188006044" },
+				{ name = "Dark Red Gothic Ribbed Heart Choker", id = "86468646389777" },
+				{ name = "pink bow dainty elegant pearl choker necklace", id = "99650015616285" },
+				{ name = "Kawaii White Winter Shawl", id = "136190978898056" },
+				{ name = "Bluesteel Bling $$ Necklace", id = "489196035" },
+				{ name = "black  neck fur 3.0", id = "17407881136" },
+				{ name = "Punk Gothic Moon Choker", id = "118095779971308" },
+				{ name = "gothic ruffle choker w gem + necklace 3.0 black", id = "124955896724980" },
+			},
+			["Shoulder"] = {
+				{ name = "Spiritfly Aura - White", id = "9866287477" },
+				{ name = "Black Dark Devil Wings", id = "132641613427329" },
+				{ name = "celebrity bling", id = "109063222161693" },
+				{ name = "Melody Strawberry Cute Kawaii  Backpack", id = "104749432976603" },
+				{ name = "Spring Fairy", id = "150381051" },
+				{ name = "Black Shoulder Bow (3.0)", id = "6540918064" },
+				{ name = "[] Outfit Extension - White Bows on Shoulders", id = "16285337434" },
+				{ name = "[ANIMATED] White Heart Aura", id = "129868485129975" },
+				{ name = "Moonwisp", id = "120575639902300" },
+				{ name = "wings and heart aura (pink)", id = "103198957648025" },
+				{ name = "Wing", id = "13704356410" },
+				{ name = "Flying Cinnamoroll Pal(blue cloud)", id = "135946279933398" },
+				{ name = "valentines day aura", id = "95600559237676" },
+				{ name = "Blue Surprised Cute Anime Expression", id = "125889736800884" },
+			},
+			["Front"] = {
+				{ name = "dollette plaid lace blue dress", id = "122092798602592" },
+				{ name = "Cute Teddy Bear Overalls (3.0)", id = "18784665093" },
+				{ name = "gothic black little plaid halter bow ruffled dress", id = "120590162539028" },
+				{ name = "pretty in plaid frilly dollette dress white", id = "107777528582374" },
+				{ name = "anime chii chobits white ruffle dress", id = "122331376769731" },
+				{ name = "studded gothic emo bikini top in black", id = "101477403513463" },
+				{ name = ": pink off shoulder gothic doll lace dress 3.0", id = "134267450283130" },
+				{ name = "3.0 pretty pink heart belly piercing", id = "14774945058" },
+				{ name = "cute little black dress with bow", id = "127742735356678" },
+				{ name = "Cute Bear Purse Bag", id = "16426599277" },
+				{ name = "gothic striped heartagram dress black white", id = "118708243576486" },
+				{ name = "Bunny Tail", id = "16884733740" },
+				{ name = "White Teddy Charm Satchel Bag", id = "104448459625332" },
+				{ name = "3.0 Beautiful cottage-style pink plaid dress", id = "76458201003307" },
+				{ name = "white pearl bow belly piercing (1.0)", id = "17486612748" },
+			},
+			["Back"] = {
+				{ name = "Green Ethereal Butterfly Lantern", id = "137489869821176" },
+				{ name = "Kawaii Heart Guitar w/ Bow (Pink & White)", id = "14798626141" },
+				{ name = "Lunar Companion", id = "114062766927484" },
+				{ name = "Pretty Cupid Wings w/ Pink Ribbons", id = "92176307241781" },
+				{ name = "Hourglass white&blue Angel Wing", id = "15465102244" },
+				{ name = "Cute Vintage Doll Winding Key with Bow in Black", id = "117043485063736" },
+				{ name = "Angel Wings", id = "105352644851803" },
+			},
+			["Waist"] = {
+				{ name = "Chibi Doll Mini Skirt  Blue / Pleated", id = "15081781815" },
+				{ name = "Bunny Tail", id = "16738469346" },
+				{ name = "Black Bunny Rabbit Tail", id = "18565658617" },
+				{ name = "Cute Kawaii Light Blue Shark Tail w Bow & Rose", id = "18996672987" },
+				{ name = "Demon Tail Black Devil Y2K Halloween Goth Emo Hell", id = "73342575980321" },
+				{ name = "Fluffy White Bunny Tail", id = "92103418141452" },
+				{ name = "Cute Pink Maid Kitty Tail", id = "90179688637370" },
+				{ name = "Holdable Karambit - Firebrand Crimson Red", id = "132021813111875" },
+				{ name = "studded gothic emo bikini skirt in black", id = "134273443434281" },
+				{ name = "| cutesy doll black ruffles lace white bow skirt", id = "70730063180234" },
+				{ name = "Cute White/Pink Baby Kitty Tail", id = "77028393779712" },
+				{ name = "White Valentines Heart Cat Tail W Ribbons & Bow", id = "83636372825536" },
+				{ name = "Y2K White Mini Skirt 3.0", id = "124208609253853" },
+				{ name = "light blue cat tail", id = "127903707857099" },
+				{ name = "White Bunny Tail", id = "73140141590647" },
+				{ name = "[Blush Fashion] Y2K White Mini Skirt", id = "110425613772143" },
+				{ name = "Black Short Fluffy Tail", id = "11414693287" },
+				{ name = "Cute White Maid Kitty Tail", id = "113102861718340" },
+				{ name = "White Mega Fluffy Tail", id = "7485988593" },
+				{ name = "gothic victorian bustle skirt 3.0 black", id = "97176046066819" },
+				{ name = "Chibi Doll - Y2K Blue Denim Skirt w Pink belt", id = "17365341091" },
+				{ name = "Waist Lace Pink Ribbon", id = "16217798468" },
+				{ name = "Harlequin Jester Clown Grey Skirt 3.0", id = "111232775444433" },
+				{ name = "[Blush Fashion] Y2K Black Mini Skirt", id = "115352277168615" },
+				{ name = "White Fluffy Bunny Tail", id = "9424089991" },
+				{ name = "Black Fluffy Goth Chained Ball Tail", id = "131166441941620" },
+				{ name = "adorable white and pink flower skirt", id = "98082082465701" },
+				{ name = "() yarn kitty tail in white .. zZz !!", id = "104760657169333" },
+				{ name = "Blue Japenese Koi Shark [Tail]", id = "80945728617076" },
+				{ name = ": kawaii white bunny plushie holding onto u", id = "140186326901783" },
+				{ name = "Black Shark Tail", id = "102699682109894" },
+			},
+			["Gear"] = {
+				{ name = "Twin Kodachi", id = "51346471" },
+				{ name = "Lightblox Jar", id = "113328094" },
+				{ name = "Headless Horsemans New Head", id = "131592085" },
+			},
+		},
+		["2. Clothing"] = {
+			["Classic Shirts"] = {
+				{ name = "Pastel blue heart kawaii cardigan", id = "8248195885" },
+				{ name = "blue arm warmers", id = "14545712584" },
+				{ name = "Festive green corset", id = "94100231443455" },
+				{ name = "Blue Jellyfish Ruffle Bikini", id = "17618421308" },
+				{ name = "pastel blue ruffle egl cuffs", id = "79402164224368" },
+				{ name = "Black Oversized Cropped Off Shoulder Hoodie", id = "89892588488089" },
+				{ name = "Valentine Knit Heart Tube Top Cutout in Black", id = "92512430867347" },
+				{ name = "Blush", id = "82637339199786" },
+				{ name = "White Oversized Warmers", id = "10789933479" },
+				{ name = "Blue Cropped Off Shoulder Shirt", id = "74120907968293" },
+				{ name = "Bikini Top Black String Tied Hawaiian Beach Y2K", id = "134729529204015" },
+				{ name = "pastel blue!", id = "6278362825" },
+				{ name = "white", id = "6557811484" },
+				{ name = "top", id = "111582860785660" },
+				{ name = "baddie cute flower pink top", id = "75755052726541" },
+				{ name = "3.0 Clover Bracelet - White Pearl Silver", id = "15540703516" },
+				{ name = "White & Black Cropped Striped Knitted Sweater", id = "14952181170" },
+				{ name = "Black Beach Top", id = "106978852081669" },
+				{ name = "My Favorite Pizza Shirt", id = "4047884939" },
+				{ name = "in your head", id = "87041381940365" },
+				{ name = ": sweet black and white ribbon wrist cuffs", id = "94864698140107" },
+				{ name = "[3.0] Black Rose Ring", id = "128229714658278" },
+				{ name = "my melo", id = "71004278694226" },
+				{ name = "white pink hime doll kawaii cute egl ruffle cuffs", id = "99023928527140" },
+				{ name = "sky blue khoi yin yang sweater", id = "8974546676" },
+				{ name = "White Puff Sleeves Top", id = "9487750103" },
+				{ name = "Kawaii Preppy Pink Christmas Bracelets", id = "77493231136926" },
+				{ name = "holdable kawaii cutesy bunny plushie", id = "18876224761" },
+				{ name = "Knitted Arm Warmers Very White", id = "11360863184" },
+				{ name = "White Dress", id = "17760391387" },
+				{ name = "white ruffle egl cuffs", id = "109767793840625" },
+				{ name = "oversized white sweater", id = "15994034886" },
+				{ name = "goth evade emo y2k black boy vamp", id = "13674055935" },
+				{ name = "Paris Off Shoulder Oversized Sweater Cropped", id = "16600562011" },
+				{ name = "knee blush", id = "75969763741513" },
+				{ name = "Fluffy White Arm Warmers", id = "101195600518397" },
+				{ name = "off-shoulders baggy white MISS shirt", id = "91157918841195" },
+				{ name = "Teal Shirt", id = "382537702" },
+				{ name = "White crop top", id = "7456591224" },
+				{ name = "Off the Shoulder Sweater Dress Black", id = "92250275978892" },
+				{ name = "Ruffle Puffy Long Arm Sleeves White", id = "10871965173" },
+				{ name = "White Ruffled Crop Top", id = "18878360046" },
+				{ name = "White Sweater", id = "79477522770221" },
+				{ name = "coquette cute baby doll pink y2k lace ribbon top", id = "124306264241954" },
+				{ name = "cinnamonroll cutie blue sanrio school cottagecore", id = "11882911210" },
+				{ name = "Hot White belly bikini top y2k dh", id = "13670111227" },
+				{ name = "Black Y2K Denim Strap Arm Warmers", id = "73956060408695" },
+				{ name = "cutecore", id = "13366026922" },
+				{ name = "kawaii kitty ruffled knitted sweater  pink", id = "93904967151063" },
+				{ name = "Pink & white off shoulder kawaii shirt mezzo piano", id = "12531188286" },
+				{ name = "Pastel Pink School Anime Girl uniform", id = "16178817854" },
+				{ name = "doll", id = "18214753225" },
+				{ name = ": kawaii black + white ribbon wrist cuffs", id = "114793972186884" },
+				{ name = "pink fairy coquett doll y2k 2000s baby gyaru", id = "16710417580" },
+				{ name = "Thin Dark Gloves (Jacket)", id = "101307118674881" },
+				{ name = "Miami Off Shoulder Oversized Shirt Cropped", id = "16820071464" },
+				{ name = ": kawaii pink ribbon wrist cuffs", id = "91092156169768" },
+				{ name = "blush", id = "118199354392322" },
+				{ name = "hope", id = "70619349583422" },
+				{ name = "cat paws", id = "17899743388" },
+				{ name = "Black Sport Street Bodysuit Top", id = "18753841366" },
+				{ name = "Zombie and bones pastel purple shirt", id = "117985399279186" },
+				{ name = "emo pastel goth stitched sleeves", id = "125900492112507" },
+				{ name = "Metal Arm Spikes", id = "17382214059" },
+				{ name = "Black bodysuit", id = "105928441444114" },
+				{ name = "black and white shark - full fursuit [+]", id = "13687509746" },
+			},
+			["Classic Pants"] = {
+				{ name = "white shorts w knee blush", id = "14704228778" },
+				{ name = "La Perla Enchante in green", id = "128529740351140" },
+				{ name = "blush", id = "131112026644105" },
+				{ name = "blushy knees", id = "16086841833" },
+				{ name = "Cute bear apron set", id = "14406965235" },
+				{ name = "[B] Baby Blue Skirt w Oversized  Pastel Star Socks", id = "13979153101" },
+				{ name = "Cute Kawaii Black Pink Cat Kitty Plush Dress", id = "17134735082" },
+				{ name = "ruffled pink shorts w kitty socks", id = "81367730212199" },
+				{ name = "Blush", id = "83695011026490" },
+				{ name = "all black pants", id = "12285606043" },
+				{ name = ": Medias cute de gatito con blush", id = "101882274396597" },
+				{ name = ".. zZz lalalalaa ( *)", id = "135350295323844" },
+				{ name = "Black Jeans", id = "382537569" },
+				{ name = "cyber blood hk y2k dahood swag punk emo sanrio", id = "17597145020" },
+				{ name = "XBored", id = "98796965846676" },
+				{ name = "my melo", id = "131096287733093" },
+				{ name = "COCOMELON", id = "10550751413" },
+				{ name = "victorian doll  white", id = "16925635403" },
+				{ name = "cute fishnet white blush", id = "111599131359228" },
+				{ name = "black pant", id = "91321960147976" },
+				{ name = "Black Sock Pant Blush +addon", id = "129643882272823" },
+				{ name = "Short-y2k-emo", id = "12041436835" },
+				{ name = "black mini skirt bypass string bow gyaru y2k doll", id = "14367097200" },
+				{ name = "mm2 easter bloom flora set cute spring dress", id = "117559263227616" },
+				{ name = "Knee blush", id = "85657168452500" },
+				{ name = "Black and White Thigh Highs", id = "13606106892" },
+				{ name = "White Christmas Y2k Aesthetic Shorts 90% OFF", id = "14627209808" },
+				{ name = "y2k cutecore adorable kawaii sanrio dolly cute", id = "11885254509" },
+				{ name = "gyaru blue mezzo plaid", id = "6730139207" },
+				{ name = "blush pastel y2k envy doll fairy kawaii gyaru um", id = "10059553017" },
+				{ name = "shirousa set", id = "11884733893" },
+				{ name = "heaven sent", id = "16735745422" },
+				{ name = "kawaii Pink soft white vamp goth y2k school skirt", id = "8482802767" },
+				{ name = "Kawaii Bunny Blue Overalls", id = "15300138009" },
+				{ name = "Cute", id = "85645748153466" },
+				{ name = "* + blush + *", id = "13929275671" },
+				{ name = "Blush pant Cat Paw", id = "126215735693420" },
+				{ name = "cute pink", id = "121322491543545" },
+				{ name = "black pants", id = "15168765523" },
+				{ name = "Blush kawaii", id = "18787180975" },
+				{ name = "Zombie and bones pastel purple socks", id = "110089424038814" },
+				{ name = "black bodysuit socks w tattoos", id = "100041271093069" },
+				{ name = "black and white shark - full fursuit [-]", id = "13687504979" },
+			},
+			["Classic T-Shirts"] = {
+				{ name = "cinnamoroll cute soft y2k sanrio necklace chain", id = "12319712634" },
+				{ name = "Blush", id = "15944123722" },
+				{ name = "demon tattoo womb mark shading", id = "12940944776" },
+				{ name = ": warm chest blush cutesy dh evade girl kawaii", id = "18121299308" },
+				{ name = "White", id = "138719869118690" },
+				{ name = "im blushing! (////)", id = "10976294539" },
+				{ name = "blush", id = "14983484149" },
+				{ name = "Black", id = "129259960445675" },
+				{ name = "Top black jacket girl cute preppy y2k new trendy", id = "100047495601044" },
+				{ name = "Belly Shading Y2K Piercing Tattoo", id = "10469276149" },
+				{ name = "Y2K Goth Lace Up Top w/ Bell Sleeves (Pink)", id = "109287333181940" },
+				{ name = "Emo Lace-Up Corset w/ Cross (Black)", id = "140008685034800" },
+				{ name = "Elevate Crop Top", id = "124312839483899" },
+				{ name = "belly button piercing og y2k cute shading stomach", id = "18669690501" },
+				{ name = "Blush Fashion Doll Nails- Black", id = "121393834748415" },
+				{ name = "belly piercing stomach shading", id = "18805856143" },
+			},
+			["Dresses & Skirts"] = {
+				{ name = "Sweater Dress Pink Pastel Jirai Chic Ruffle Skirt", id = "139472069322247" },
+				{ name = "Velvet Christmas Skirt White", id = "110919496265862" },
+				{ name = "Kawaii Lace Dress (Blue)", id = "103061383883612" },
+				{ name = "Skirt Black Chic Layered Ruffle Velvet Mini Short", id = "134431305301630" },
+				{ name = "Black Pleated Mini Skirt + belt", id = "125693006242724" },
+				{ name = "Vintage Ribbon Ruffle Skirt_White", id = "98321888453897" },
+				{ name = "Pink Velvet Christmas Skirt w/ Snowflakes", id = "72211871130719" },
+				{ name = "Goth Chain Skull Skirt (Black)", id = "112200264672200" },
+			},
+			["Bottoms"] = {
+				{ name = "Doll Platform Shoes - Right Shoe Accessory", id = "76771439328614" },
+				{ name = "Doll Platform Shoes - Left Shoe Accessory", id = "90018373285533" },
+				{ name = "Cute Black Bikini", id = "133724789200583" },
+				{ name = "Bikini Bottom Blue Cute Hawaiian Flowers Beach Y2K", id = "126541746797413" },
+				{ name = "Y2K Fur Boots - Left Shoe Accessory", id = "79823013124534" },
+				{ name = "Bikini", id = "101099726679278" },
+				{ name = "Y2K Fur Boots - Right Shoe Accessory", id = "120376877054464" },
+				{ name = "Cute Leg Bow Red R", id = "127445497717417" },
+				{ name = "white neon silk bow twisted (korblox) [EMISSIVE]", id = "115748286637906" },
+				{ name = "Cute Pink Bikini Bottom", id = "99592404785424" },
+				{ name = "adidas White Pleated Skirt", id = "17340044837" },
+				{ name = "Kawaii Ruffle Mini Skirt White", id = "15345212293" },
+				{ name = "[3.0] Double Black Leg Belt Strap", id = "85283432399691" },
+				{ name = "Y2K Fur Boots Pink - Right Shoe Accessory", id = "109965457170229" },
+				{ name = "Y2K Fur Boots Pink - Left Shoe Accessory", id = "139929216393468" },
+				{ name = "Athletic Dolphin Shorts Pink Mini Sweat Gym Y2K", id = "72923860092955" },
+				{ name = "Cute Winter Bunny Slippe - Right Shoe Accessory", id = "90703446983794" },
+				{ name = "Cute Winter Bunny Slipper - Left Shoe Accessory", id = "113874750371797" },
+				{ name = "Light Pink Paws - Right Shoe Accessory", id = "99433589601581" },
+				{ name = "Light Pink Paws - Left Shoe Accessory", id = "118500398796969" },
+				{ name = "Black and White Cartoony Ki - Left Shoe Accessory", id = "72308051945141" },
+				{ name = "Cute Bikini Bottom White", id = "97248955714767" },
+				{ name = "Black and White Cartoony K - Right Shoe Accessory", id = "124899255657383" },
+				{ name = "Cinto punk spikers preto", id = "127940532390111" },
+			},
+		},
+		["3. Head & Body"] = {
+			["Hair"] = {
+				{ name = "Full Bangs with Butterfly Hairpin(Sky Blue)", id = "13292934901" },
+				{ name = "Sky Blue Mermaid Waves w/ Bangs", id = "18194360579" },
+				{ name = "White Lush Windy & Wispy Anime Hair", id = "82694372666875" },
+				{ name = "White Fluffy Long Spikey Wolf Cut Hair", id = "86580941913243" },
+				{ name = "Elegant Short Pigtails in Black", id = "85137998700020" },
+				{ name = "Y2K Fairy Grunge Igari Ponytail (Black)", id = "92030603938757" },
+				{ name = "Cute Hair  With Teddy Bear Clip(White)", id = "12895589403" },
+				{ name = "Braided Low Buns(White)", id = "15895077610" },
+				{ name = "White Cute Wavy Hair", id = "108088803806700" },
+				{ name = "White Bangs", id = "137399901764068" },
+				{ name = "Anime Girl Hairstyle(Sky Blue)", id = "17106937941" },
+				{ name = "Anime Girl Hairstyle(Black)", id = "17106647465" },
+				{ name = "Cute Long Brown Mystical Twirly Hair", id = "121105542155900" },
+				{ name = "Blue&White Lush Straight Hair w/ Headphones", id = "72908545712444" },
+				{ name = "Pastel Hair Beret w/ Bow Pink", id = "16383795509" },
+				{ name = "Pink Mori Kei Igari Bob w/ Pink Bonnet", id = "115800881372879" },
+				{ name = "Fluffy Wild Anime Kitty Hair w/ Face (White)", id = "108114603406541" },
+				{ name = "White&Pink Lush Windy Hair w/ Cute Face & Beret", id = "110056299419735" },
+				{ name = "Grunge Wolfcut Layered Hair", id = "117099007692404" },
+				{ name = "emo black messy anime hair", id = "115965990214268" },
+				{ name = ": black paw hair clip", id = "18942990676" },
+				{ name = "Wavy Anime Ponytail Boy Hair (Black)", id = "74177284537047" },
+				{ name = ": milk tea ashe kawaii dolly bangs", id = "18899213578" },
+				{ name = ": milk tea ashe cute long dollie cut hair", id = "123504386789892" },
+				{ name = "Down to Earth Hair", id = "1772336109" },
+				{ name = "cute straight latina half up half down in black", id = "111762560476620" },
+				{ name = "Newside Bangs Combo in Orignal Black", id = "117825516420618" },
+				{ name = "Glowing White Hair Clips [Emissive]", id = "88829594840478" },
+				{ name = "White", id = "93827839497165" },
+				{ name = "Cute White Braided Pigtails with Pink Flowers", id = "115379140410376" },
+				{ name = "White Messy Hairstyle", id = "7259147441" },
+				{ name = "kawaii curly pink hair w heart curls", id = "90056490917120" },
+				{ name = "Cute Long Hime Cut Hair (White)", id = "135048766935760" },
+				{ name = "White Anime Loose Wavy Hair", id = "17764311021" },
+				{ name = "Anime Stylish Messy Girl Bangs (White)", id = "94999990549392" },
+				{ name = "Cute Bangs (White)", id = "16000431669" },
+				{ name = "Mythical Back Braids (White)", id = "108355429460078" },
+				{ name = "Black Messy Hair", id = "15214479618" },
+				{ name = "Messy Spiky Anime Boys Emo Hair/Y2K (black) v18", id = "79228897952860" },
+				{ name = "Pink Cute Anime Girl Hair", id = "86009852953271" },
+				{ name = "Pink Layered Hair with Star Clip", id = "122352278700278" },
+				{ name = "Sky Blue Lush Romantic Wavy Hair", id = "78726589525533" },
+				{ name = "Voluminous Ponytail(White)", id = "13036966206" },
+				{ name = "white messy long anime bangs with bows", id = "13725168487" },
+				{ name = "cutesy plaid ruffled heart hairclip in black", id = "98178653142075" },
+				{ name = "Cute Messy Anime Wolf Cut Bangs (White)", id = "100802248883284" },
+				{ name = "White Anime Windy Bob", id = "98168497216515" },
+				{ name = "Black Ponytail", id = "376527350" },
+				{ name = ".   horror doll long pigtail hair light blond", id = "116759396060670" },
+				{ name = "windy wispy split pink green shoujo anime hair", id = "100778500636207" },
+				{ name = "Anime Fluffy Hair(White)", id = "13640757121" },
+				{ name = "White Messy Hair", id = "15525896806" },
+				{ name = "White Short Wolf Cut", id = "16199942276" },
+				{ name = "Fluffy Wolf Cut(Black)", id = "15089852977" },
+				{ name = "Short Wolf Cut(Black)", id = "16199722680" },
+				{ name = "Short Anime Wispy Ponytail (Black)", id = "87974376605658" },
+				{ name = "White Anime Cat Hair", id = "77302733250920" },
+				{ name = "Messy Long Punk Anime Bangs (White)", id = "81794382184790" },
+				{ name = "Long Light Blonde Curly Side Ponytail W Bangs", id = "71059169034143" },
+				{ name = "Loose White Anime Side Buns", id = "6216526940" },
+				{ name = "Anime Girl Hairstyle(White)", id = "17106982150" },
+				{ name = "flowy magical pigtails white", id = "15953084546" },
+				{ name = "White Anime Straight Bangs", id = "17549149532" },
+				{ name = "Cute wavy white hair", id = "18196589551" },
+				{ name = "magical girl straight hair in white", id = "110325688422609" },
+				{ name = "Black Cute Layered Hair", id = "80309863813299" },
+				{ name = "Pastel Pink Hair Bow", id = "16973166973" },
+				{ name = "Shy Fluffy Wavy Girly Anime Hair (White)", id = "78761836930990" },
+				{ name = "Pink Loose Wavy Hair w/ Bangs", id = "17568584148" },
+				{ name = "Pink Anime Bob w/ Side Ponytail", id = "18310585008" },
+				{ name = "Light Blue Anime Half-Up Hair", id = "99431762998902" },
+				{ name = "Magic Black/White Hat For Hairs", id = "122345800715399" },
+				{ name = "Kawaii Long Messy Anime Hair (Beige)", id = "128234346201932" },
+				{ name = "Gloomy Girl Bang Covering Messy Long Hair White", id = "85634084494353" },
+				{ name = "Big Hair Bow Black Basic Cute Ribbon Head Cutesy", id = "134591966634052" },
+				{ name = "Cute Mini Pigtails with Bunny Hair Clip(Pink)", id = "14606466511" },
+				{ name = "Cute Curly Side Pigtail Hair (White)", id = "116365380972897" },
+				{ name = "White Cute Fluffy Anime Bangs w/ hairclips", id = "132565226362326" },
+				{ name = "Pink Ombre Cute Anime Girl Hair", id = "95742437875722" },
+				{ name = "Super Fluffy Messy Anime Girl Hair (White)", id = "92446260048980" },
+				{ name = "Goth Doll Swirly Long Hair (White & Pink)", id = "104214733718299" },
+				{ name = "Black Long Swirly Anime Pigtails Hair", id = "134400437923966" },
+				{ name = "Cutesy Hair Black w Kitty Clip ears", id = "115636732740363" },
+			},
+			["Skin"] = {
+				{ name = "Pale Light Orange (1001)", id = "1001" },
+				{ name = "Pastel Tan (1002)", id = "1002" },
+				{ name = "Shadow Obsidian (1003)", id = "1003" },
+				{ name = "Pastel Brown (1004)", id = "1004" },
+				{ name = "Light Orange (208)", id = "208" },
+				{ name = "Warm Peach (1025)", id = "1025" },
+				{ name = "Fair White (1)", id = "1" },
+				{ name = "Light Gray (194)", id = "194" },
+				{ name = "Medium Tan (18)", id = "18" },
+				{ name = "Bronze (125)", id = "125" },
+				{ name = "Porcelain (359)", id = "359" },
+			},
+			["Classic Heads"] = {
+				{ name = "Faceless - Dynamic Head", id = "14488197116" },
+				{ name = "Headless Head", id = "134082579" },
+				{ name = "(Animated) Cute Elf Heart Eyes - Cabea dinmica", id = "77900712079957" },
+				{ name = "Closed Eyes - Dynamic Head", id = "84246407938129" },
+				{ name = "sweet doll - Dynamic Head", id = "83462244891523" },
+				{ name = "Bubbly Chibi Girl - Dynamic Head", id = "18517279182" },
+				{ name = "(Animated) Moe Heart Eyes - Cabea dinmica", id = "133443165577740" },
+				{ name = "(animated) kawaii sweet doll cutie - Dynamic Head", id = "131728122801754" },
+				{ name = "animated cute moe chibi eyes pink  - Dynamic Head", id = "107737194038576" },
+				{ name = "(GLOWING) cute bright red glowy an - Dynamic Head", id = "96665593030785" },
+				{ name = "smug dolly lashes cute moe face - Dynamic Head", id = "108733291201617" },
+				{ name = "Stevie Standard - Head", id = "10638267973" },
+				{ name = "[animated] Cute face of anime g - Cabeza dinmica", id = "129814020866043" },
+				{ name = "Kawaii Anime Cute Star Sweet Fa - Dynamic Head", id = "86927332451600" },
+				{ name = "Animated Kawaii Chibi Smug Face- H - Dynamic Head", id = "108052524034650" },
+				{ name = "super happy face eyelashes fangs - Cabeza dinmica", id = "124139930702692" },
+				{ name = "kawaii pastel starry pink eyes - Dynamic Head", id = "74440629589038" },
+				{ name = "animated light brown kawaii kitty  - Dynamic Head", id = "98036293717247" },
+				{ name = "Tiny Void Head - Dynamic Head", id = "81517313956199" },
+				{ name = "(Animated) Cute Glow Love Heart Ey - Dynamic Head", id = "91999734898190" },
+				{ name = "(animated) kawaii sweet doll blue  - Dynamic Head", id = "83615765520672" },
+				{ name = "[Animated] Cute Shy Face with Foll - Dynamic Head", id = "134027300636443" },
+				{ name = "cute angry mad chibi expression (r - Dynamic Head", id = "126324679472167" },
+				{ name = "cute kawaii chibi happy neko face - Dynamic Head", id = "70619687243101" },
+				{ name = "Lindsey - Head", id = "12945228337" },
+				{ name = ":] - Head", id = "12937095639" },
+				{ name = "dozing cat chibi face - Dynamic Head", id = "121813797178259" },
+				{ name = "Animated Sleepy Chibi Doll Face  - Dynamic Head", id = "73928588934064" },
+				{ name = "sweet sleeping chibi face (brown) - Dynamic Head", id = "124675966279036" },
+				{ name = "pink lovestruck happy chibi moe fa - Dynamic Head", id = "73403736068786" },
+				{ name = "Mini Plush - Dynamic Head", id = "103150699373275" },
+				{ name = "Squint tired bunny Pout blush - Dynamic Head", id = "130460916351456" },
+				{ name = "cute drooling chibi - Dynamic Head", id = "90593668270604" },
+				{ name = "(Animated) Cute Chibi Smirk - Blac - Dynamic Head", id = "84685475143047" },
+				{ name = "Anime Sakura Girl (Pink) - Dynamic Head", id = "135822906723742" },
+				{ name = "cutest sleepy kawaii chibi face (r - Dynamic Head", id = "83678884010780" },
+				{ name = "Cute Chibi Relaxed Stare Face - Li - Dynamic Head", id = "125704178548263" },
+				{ name = "soft sweet bunny anime eyes bab - Dynamic Head", id = "112168477254639" },
+				{ name = "faceless anime with neck - Dynamic Head", id = "18448816675" },
+				{ name = "kawaii chibi smug foxy eyes face - Dynamic Head", id = "74972889775216" },
+			},
+			["Classic Faces"] = {
+				{ name = "Super Super Happy Face", id = "49429054" },
+				{ name = "Playful Vampire", id = "240928179" },
+				{ name = "Joyful Smile", id = "7074729" },
+				{ name = "Beast Mode", id = "128160408" },
+				{ name = "Prankster", id = "20418658" },
+				{ name = "Catching Smiles", id = "240928178" },
+				{ name = "Giggle", id = "240928177" },
+				{ name = "Cute Light Blush", id = "123316458229208" },
+				{ name = "Light Pink Blush", id = "127948757356277" },
+				{ name = "Heavy Pink Blush", id = "132320884166263" },
+			},
+			["Torso"] = {
+				{ name = "Woman Torso", id = "86499666" },
+				{ name = "Mini Plushie - Torso", id = "101678129797722" },
+				{ name = "Model Cat - White - Torso", id = "114206707267907" },
+				{ name = "Model Doll Mannequin [Colorable] - Torso", id = "134717005197652" },
+				{ name = "NeoClassic C v2 - Torso", id = "4637151279" },
+				{ name = "Blush Fashion Doll - Torso", id = "115745153758680" },
+				{ name = "Woman Blocky Doll - Torso", id = "86011910816560" },
+				{ name = "[] Stylish Girl Doll Body V2 - Torso", id = "84592442646372" },
+				{ name = "Luna Cutie Doll 2d - Torso", id = "107410074963017" },
+				{ name = "Model Cat V2 - Torso", id = "138472317810221" },
+			},
+			["Arms"] = {
+				{ name = "Woman Arms", id = "86499716,86499698" },
+				{ name = "Mini Plushie - Arms", id = "74948603903648,114267907635155" },
+				{ name = "Model Cat - White - Arms", id = "116640907802005,90600642507141" },
+				{ name = "Blush Fashion Doll - Arms", id = "75159926897589,76683091425509" },
+				{ name = "Luna Cutie Doll 2d - Arms", id = "100247266052115,122191855488744" },
+				{ name = "Kemono Furry [Colorable] - Arms", id = "105971633771130,92265803341463" },
+				{ name = "NeoClassic C v2 - Arms", id = "4637119437,4637120775" },
+				{ name = "Woman Blocky Doll - Arms", id = "133391142349126,102092914777402" },
+				{ name = "[] Stylish Girl Doll Body V2 - Arms", id = "78297692627531,70671659005145" },
+				{ name = "Woman Doll 3.0 - Arms", id = "135712695457861,112537953845737" },
+			},
+			["Legs"] = {
+				{ name = "Blocky Girl (V3) - Legs", id = "14842193136,14842193436" },
+				{ name = "Mini Plushie - Legs", id = "101387518276175,100840538291335" },
+				{ name = "Woman Doll v2 - Legs", id = "138214327515475,94521569618008" },
+				{ name = "Modern Woman 2 - Legs", id = "96587569156234,77406416765105" },
+				{ name = "Korblox Deathspeaker Legs", id = "139607718" },
+				{ name = "Plush Chibi Bunny - Legs", id = "70380761114055,70582373853805" },
+				{ name = "Woman Legs", id = "86499753,86499793" },
+				{ name = "Roblox diva 2.0 Light - Legs", id = "127241951574732" },
+				{ name = "NeoClassic C v2 - Legs", id = "4637120072,4637122096" },
+				{ name = "Diva 4.0 (Light) - Legs", id = "119392407702016,100695610012736" },
+				{ name = "Woman Blocky Doll - Legs", id = "79536422048878,91479247090619" },
+				{ name = "Malivinius - Legs", id = "2807146071" },
+				{ name = "Blocky Girl - Legs", id = "14755628952,14755631027" },
+				{ name = "Man Legs", id = "86500064,86500078" },
+				{ name = "Woman Revamped - Legs", id = "17463697564,17463695529" },
+				{ name = "Woman Icon Doll - Legs", id = "100249254609606,134139417639490" },
+				{ name = "Luna Cutie Doll 2d - Legs", id = "125345556396314,88273993498454" },
+				{ name = "Korblox Deathspeaker Leg", id = "139607718" },
+			},
+		},
+	}
+
+	-- Active in-memory catalog
+	local wardrobe_catalog = {}
+	for cat, slots in pairs(default_wardrobe_catalog) do
+		wardrobe_catalog[cat] = {}
+		for slot, list in pairs(slots) do
+			wardrobe_catalog[cat][slot] = {}
+			for _, item in ipairs(list) do
+				table.insert(wardrobe_catalog[cat][slot], { name = item.name, id = item.id })
+			end
+		end
+	end
+	-- Sub-section 5.3 Custom Character Engine Method Adapters for Limbs, Head, Face, Skin
+	local function apply_wardrobe_limb(limb_group, asset_id_str)
+		local char = LocalPlayer.Character
+		if not char then return end
+		if not default_avatar_state.captured then
+			snapshot_default_avatar(char)
+		end
+
+		if limb_group == "Legs" and (tostring(asset_id_str):find("139607718") or tostring(asset_id_str):find("139607671")) then
+			apply_v2uni_korblox(char)
+			return
+		end
+
+		local ids = {}
+		for id in tostring(asset_id_str):gmatch("%d+") do
+			table.insert(ids, id)
+		end
+
+		for _, single_id in ipairs(ids) do
+			if single_id ~= "139607718" and single_id ~= "139607671" then
+				task.spawn(function()
+					local res = cached_get_obj(single_id)
+					if not char or not char.Parent then return end
+					if res and #res > 0 then
+						for _, container in ipairs(res) do
+							local artistFolder = container:FindFirstChild("R15ArtistIntent", true) or container:FindFirstChild("R15", true)
+							local targetList = artistFolder and artistFolder:GetChildren() or container:GetDescendants()
+							for _, child in ipairs(targetList) do
+								if child:IsA("MeshPart") then
+									local charPart = char:FindFirstChild(child.Name)
+									if charPart and charPart:IsA("MeshPart") then
+										pcall(function() charPart:ApplyMesh(child) end)
+										charPart.MeshId = child.MeshId
+										charPart.TextureID = child.TextureID
+										charPart.Transparency = 0
+									end
+								end
+							end
+							if container:IsA("MeshPart") then
+								local charPart = char:FindFirstChild(container.Name)
+								if charPart and charPart:IsA("MeshPart") then
+									pcall(function() charPart:ApplyMesh(container) end)
+									charPart.MeshId = container.MeshId
+									charPart.TextureID = container.TextureID
+									charPart.Transparency = 0
+								end
+							end
+						end
+						align_joints(char)
+					end
+				end)
+			end
+		end
+	end
+
+	local function restore_wardrobe_limb(limb_group)
+		local char = LocalPlayer.Character
+		if not char then return end
+		local limb_group_parts = {
+			["Torso"] = { "UpperTorso", "LowerTorso" },
+			["Arms"] = { "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand" },
+			["Legs"] = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot" },
+		}
+
+		local parts = limb_group_parts[limb_group]
+		if parts and default_avatar_state and default_avatar_state.limbs then
+			for _, partName in ipairs(parts) do
+				local defLimb = default_avatar_state.limbs[partName]
+				local charPart = char:FindFirstChild(partName)
+				if defLimb and charPart and charPart:IsA("MeshPart") then
+					charPart.MeshId = defLimb.meshId or ""
+					charPart.TextureID = defLimb.textureId or ""
+					if defLimb.size then
+						charPart.Size = defLimb.size
+						local orig = charPart:FindFirstChild("OriginalSize")
+						if orig and orig:IsA("Vector3Value") then orig.Value = defLimb.size end
+					end
+					if defLimb.attachments then
+						for attName, cf in pairs(defLimb.attachments) do
+							local a = charPart:FindFirstChild(attName)
+							if a and a:IsA("Attachment") then
+								a.CFrame = cf
+							end
+						end
+					end
+					charPart.Transparency = 0
+				end
+			end
+		end
+		if limb_group == "Legs" then
+			revert_v2uni_korblox(char)
+		end
+		align_joints(char)
+	end
+
+	-- ====================================================================
+	-- NVL-WIN UI ADAPTERS & BRIDGE TO IMPORTED NVL.LUA ENGINE
+	-- ====================================================================
+	local function NVL_CachedGetObj(assetId)
+		return cached_get_obj(assetId)
+	end
+
+	local function SnapshotOriginalAvatar()
+		local char = lp and lp.Character
+		if char and snapshot_default_avatar then
+			snapshot_default_avatar(char)
+		end
+	end
+
+	local function ApplyHumanoidDescriptionToLocal(desc, labelText)
+		if not desc then return end
+		flags["custom_character"] = true
+		BodySystemState.LastDescription = desc
+		if apply_custom_character then
+			apply_custom_character(desc)
+		end
+		if labelText and labelText ~= "" then
+			MemoryUI:Notify({ Title = "Custom Character", Content = "Applied: " .. tostring(labelText), Duration = 2 })
+		end
+	end
+
+	local function CopyOutfitFromPlayer(target)
+		local targetChar = nil
+		if typeof(target) == "Instance" then
+			targetChar = target:IsA("Player") and target.Character or (target:IsA("Model") and target)
+		elseif type(target) == "string" and target ~= "" and target ~= "No other players" then
+			local plr = Players:FindFirstChild(target)
+			targetChar = plr and plr.Character
+		end
+		if not targetChar then return end
+		local exDesc = extract_character_outfit(targetChar)
+		if exDesc and apply_custom_character then
+			flags["custom_character"] = true
+			BodySystemState.LastDescription = exDesc
+			apply_custom_character(exDesc, targetChar)
+			MemoryUI:Notify({ Title = "Custom Character", Content = "Copied outfit from " .. tostring(targetChar.Name), Duration = 2 })
+		end
+	end
+
+	local apply_query_token = 0
+	local function ApplyCustomCharacter(userQuery)
+		local cleanQuery = tostring(userQuery or ""):gsub("^[%s*⭐★]+", ""):match("^%s*(.-)%s*$")
+		if cleanQuery == "" then return end
+		BodySystemState.LastUserQuery = cleanQuery
+
+		apply_query_token = apply_query_token + 1
+		local my_query_token = apply_query_token
+
+		task.spawn(function()
+			-- Only check .rbm if it explicitly looks like an .rbm filename or doesn't start with a numeric UserId
+			local numId = tonumber(cleanQuery:match("^(%d+)"))
+			if cleanQuery:match("%.rbm$") or not numId then
+				local rbmDesc = load_description_from_rbm(cleanQuery)
+				if my_query_token ~= apply_query_token then return end
+				if rbmDesc then
+					ApplyHumanoidDescriptionToLocal(rbmDesc, cleanQuery)
+					return
+				end
+			end
+
+			if not numId then
+				local okId, resId = pcall(function() return Players:GetUserIdFromNameAsync(cleanQuery) end)
+				if my_query_token ~= apply_query_token then return end
+				if okId and resId then numId = resId end
+			end
+			if not numId then
+				MemoryUI:Notify({ Title = "Custom Character", Content = "Could not resolve: " .. cleanQuery, Duration = 2.5 })
+				return
+			end
+
+			local desc = _NVL_DescCache[numId]
+			if not desc then
+				local okDesc, resDesc = pcall(function() return Players:GetHumanoidDescriptionFromUserIdAsync(numId) end)
+				if my_query_token ~= apply_query_token then return end
+				if okDesc and resDesc then
+					desc = resDesc
+					_NVL_DescCache[numId] = desc
+				end
+			end
+			if desc then
+				ApplyHumanoidDescriptionToLocal(desc, tostring(numId))
+			else
+				MemoryUI:Notify({ Title = "Custom Character", Content = "Failed to load UserId: " .. tostring(numId), Duration = 2.5 })
+			end
+		end)
+	end
+	getgenv().ApplyCustomCharacter = ApplyCustomCharacter
+
+	local function ResetOriginalSkin()
+		flags["custom_character"] = false
+		active_custom_desc = nil
+		local char = lp and lp.Character
+		if stop_action_locomotion then stop_action_locomotion(char) end
+		if char and restore_default_avatar then restore_default_avatar(char) end
+		MemoryUI:Notify({ Title = "Custom Character", Content = "Reset to original avatar.", Duration = 2 })
+	end
+	getgenv().ResetOriginalSkin = ResetOriginalSkin
+
+	_NVL_CC_Bridge.restore = ResetOriginalSkin
+
+	local function SetKorbloxLeg(v)
+		BodySystemState.Korblox = (v == true)
+		flags["misc_korblox"] = (v == true)
+		if do_korblox then do_korblox(v == true) end
+	end
+
+	local function SetHeadless(v)
+		BodySystemState.Headless = (v == true)
+		local char = lp and lp.Character
+		local head = char and char:FindFirstChild("Head")
+		if not head then return end
+		SnapshotOriginalAvatar()
+		if v then
+			head.Transparency = 1
+			for _, d in ipairs(head:GetChildren()) do
+				if d:IsA("Decal") then d.Transparency = 1 end
+			end
+		else
+			head.Transparency = 0
+			for _, d in ipairs(head:GetChildren()) do
+				if d:IsA("Decal") then d.Transparency = 0 end
+			end
+		end
+	end
+
+	local function ApplyCatalogItem(idStr)
+		local cleanId = tostring(idStr or ""):match("%d+")
+		if not cleanId then return end
+		local char = lp and lp.Character
+		if not char then return end
+		SnapshotOriginalAvatar()
+		task.spawn(function()
+			local res = cached_get_obj(cleanId)
+			if not res or #res == 0 or not char.Parent then return end
+			local head = char:FindFirstChild("Head")
+			for _, obj in ipairs(res) do
+				if obj:IsA("Accessory") and weld_accessory_to_char then
+					weld_accessory_to_char(obj, char, head, { AssetId = tonumber(cleanId) }, nil)
+				elseif obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic") then
+					for _, old in ipairs(char:GetChildren()) do
+						if old.ClassName == obj.ClassName then safe_destroy_item(old) end
+					end
+					obj.Parent = char
+				elseif obj:IsA("Decal") and head then
+					local oldFace = head:FindFirstChild("face") or head:FindFirstChildOfClass("Decal")
+					if oldFace then oldFace.Texture = obj.Texture else obj.Parent = head end
+				end
+			end
+		end)
+	end
+
+	local _scale_base_cache = { char_ref = nil, parts = {} }
+	local _material_base_cache = { char_ref = nil, parts = {} }
+
+	local function ApplyClientBodyScales()
+		local char = lp and lp.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not char or not hum then return end
+		SnapshotOriginalAvatar()
+
+		if _scale_base_cache.char_ref ~= char then
+			_scale_base_cache.char_ref = char
+			_scale_base_cache.parts = {}
+			for _, part in ipairs(char:GetChildren()) do
+				if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+					local attMap = {}
+					for _, ch in ipairs(part:GetChildren()) do
+						if ch:IsA("Attachment") then
+							local origP = ch:FindFirstChild("OriginalPosition")
+							attMap[ch.Name] = {
+								cf = ch.CFrame,
+								pos = (origP and origP:IsA("Vector3Value") and origP.Value) or ch.Position,
+							}
+						end
+					end
+					local origS = part:FindFirstChild("OriginalSize")
+					_scale_base_cache.parts[part.Name] = {
+						size = (origS and origS:IsA("Vector3Value") and origS.Value) or part.Size,
+						atts = attMap,
+					}
+				end
+			end
+		end
+
+		local sc = BodySystemState.Scales or { Height = 1, Width = 1, Depth = 1, Head = 1 }
+		local hS = tonumber(sc.Height) or 1
+		local wS = tonumber(sc.Width) or 1
+		local dS = tonumber(sc.Depth) or 1
+		local hdS = tonumber(sc.Head) or 1
+
+		for partName, baseInfo in pairs(_scale_base_cache.parts) do
+			local part = char:FindFirstChild(partName)
+			if part and part:IsA("BasePart") then
+				local sx, sy, sz = wS, hS, dS
+				if partName == "Head" then
+					sx, sy, sz = hdS, hdS, hdS
+				end
+				local newSize = Vector3.new(baseInfo.size.X * sx, baseInfo.size.Y * sy, baseInfo.size.Z * sz)
+				pcall(function() part.Size = newSize end)
+				local origS = part:FindFirstChild("OriginalSize")
+				if origS and origS:IsA("Vector3Value") then
+					origS.Value = newSize
+				end
+				for attName, attData in pairs(baseInfo.atts) do
+					local att = part:FindFirstChild(attName)
+					if att and att:IsA("Attachment") then
+						local scaledPos = Vector3.new(attData.pos.X * sx, attData.pos.Y * sy, attData.pos.Z * sz)
+						att.CFrame = (attData.cf - attData.cf.Position) + scaledPos
+						local origP = att:FindFirstChild("OriginalPosition")
+						if origP and origP:IsA("Vector3Value") then
+							origP.Value = scaledPos
+						end
+					end
+				end
+			end
+		end
+
+		if align_joints then align_joints(char) end
+
+		-- Update Humanoid scale NumberValues & recalculate HipHeight so feet stay grounded
+		local nvMap = {
+			BodyHeightScale = hS,
+			BodyWidthScale = wS,
+			BodyDepthScale = dS,
+			HeadScale = hdS,
+		}
+		for n, v in pairs(nvMap) do
+			local obj = hum:FindFirstChild(n) or Instance.new("NumberValue", hum)
+			obj.Name = n
+			obj.Value = v
+		end
+
+		if not is_r6_character(char) then
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			local lt = char:FindFirstChild("LowerTorso")
+			local uLeg = char:FindFirstChild("LeftUpperLeg") or char:FindFirstChild("RightUpperLeg")
+			local lLeg = char:FindFirstChild("LeftLowerLeg") or char:FindFirstChild("RightLowerLeg")
+			local foot = char:FindFirstChild("LeftFoot") or char:FindFirstChild("RightFoot")
+			local side = char:FindFirstChild("LeftUpperLeg") and "Left" or "Right"
+			if hrp and lt and uLeg and lLeg and foot then
+				local rH = hrp:FindFirstChild("RootRigAttachment")
+				local rL = lt:FindFirstChild("RootRigAttachment")
+				local hL = lt:FindFirstChild(side .. "HipRigAttachment")
+				local hU = uLeg:FindFirstChild(side .. "HipRigAttachment")
+				local kU = uLeg:FindFirstChild(side .. "KneeRigAttachment")
+				local kL = lLeg:FindFirstChild(side .. "KneeRigAttachment")
+				local aL = lLeg:FindFirstChild(side .. "AnkleRigAttachment")
+				local aF = foot:FindFirstChild(side .. "AnkleRigAttachment")
+				if rH and rL and hL and hU and kU and kL and aL and aF then
+					local legLen = math.abs(hU.Position.Y - kU.Position.Y) + math.abs(kL.Position.Y - aL.Position.Y) + math.abs(aF.Position.Y - (-foot.Size.Y * 0.5))
+					local torsoOffset = rL.Position.Y - hL.Position.Y
+					local hrpToRoot = hrp.Size.Y * 0.5 + rH.Position.Y
+					local targetHip = (legLen + torsoOffset) - hrpToRoot
+					if targetHip > 0.2 and targetHip < 12 then
+						hum.HipHeight = targetHip
+					end
+				end
+			end
+		end
+	end
+
+	local function ApplyBodyPreset(opt)
+		BodySystemState.BodyPreset = opt
+		local map = {
+			["Default"] = { 1, 1, 1, 1 },
+			["Slim / Athletic"] = { 1.05, 0.85, 0.85, 0.95 },
+			["Chibi / Mini"] = { 0.65, 0.75, 0.75, 1.25 },
+			["Tall / Giant"] = { 1.35, 1.1, 1.1, 1.0 },
+			["Buff / Heavy"] = { 1.1, 1.35, 1.3, 1.0 },
+			["Blocky R6-Style"] = { 1.0, 1.0, 1.0, 1.0 },
+		}
+		local s = map[opt] or map["Default"]
+		BodySystemState.Scales = { Height = s[1], Width = s[2], Depth = s[3], Head = s[4] }
+		ApplyClientBodyScales()
+	end
+
+	local function SetBodyMaterial(matName)
+		BodySystemState.Material = matName
+		local char = lp and lp.Character
+		if not char then return end
+		local ok, mat = pcall(function() return Enum.Material[matName] end)
+		if not ok or not mat then return end
+
+		if _material_base_cache.char_ref ~= char then
+			_material_base_cache.char_ref = char
+			_material_base_cache.parts = {}
+			for _, p in ipairs(char:GetChildren()) do
+				if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+					local sa = p:FindFirstChildOfClass("SurfaceAppearance")
+					_material_base_cache.parts[p] = {
+						material = p.Material,
+						textureId = p:IsA("MeshPart") and p.TextureID or nil,
+						surfaceAppearance = sa,
+					}
+				end
+			end
+		end
+
+		local isDefault = (matName == "SmoothPlastic")
+		for _, p in ipairs(char:GetChildren()) do
+			if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+				local cached = _material_base_cache.parts[p]
+				pcall(function() p.Material = isDefault and (cached and cached.material or mat) or mat end)
+				if p:IsA("MeshPart") and cached then
+					if isDefault then
+						pcall(function() p.TextureID = cached.textureId or "" end)
+						if cached.surfaceAppearance and cached.surfaceAppearance.Parent == nil then
+							pcall(function() cached.surfaceAppearance.Parent = p end)
+						end
+					elseif matName ~= "ForceField" then
+						pcall(function() p.TextureID = "" end)
+						if cached.surfaceAppearance and cached.surfaceAppearance.Parent == p then
+							pcall(function() cached.surfaceAppearance.Parent = nil end)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function SetSkinColor(col)
+		if typeof(col) ~= "Color3" then return end
+		BodySystemState.SkinColor = col
+		local char = lp and lp.Character
+		if not char then return end
+		local bc = char:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors", char)
+		bc.HeadColor3 = col; bc.TorsoColor3 = col
+		bc.LeftArmColor3 = col; bc.RightArmColor3 = col
+		bc.LeftLegColor3 = col; bc.RightLegColor3 = col
+		for _, p in ipairs(char:GetChildren()) do
+			if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+				pcall(function() p.Color = col end)
+			end
+		end
+	end
+
+	local CloudRbmFiles = get_rbm_file_list()
+	if #CloudRbmFiles == 0 then CloudRbmFiles = { "None" } end
+
+	local function BuildDescFromRbmTable(data)
+		return build_description_from_rbm_data(data)
+	end
+
+	local function LoadRbmDataAndDesc(fileNameOrLabel)
+		local desc = load_description_from_rbm(fileNameOrLabel)
+		return desc, nil
+	end
+
+	local function ScanRbmFolder(subFolders, includeCloud)
+		local list = {}
+		local seen = {}
+		if listfiles and isfolder and type(subFolders) == "table" then
+			for _, sub in ipairs(subFolders) do
+				local dir = BASE_DIR .. "/" .. sub
+				if isfolder(dir) then
+					local ok, files = pcall(listfiles, dir)
+					if ok and type(files) == "table" then
+						for _, fp in ipairs(files) do
+							local fn = tostring(fp):match("([^/\\]+)$")
+							if fn and fn:match("%.rbm$") and not seen[fn] then
+								seen[fn] = true
+								table.insert(list, fn)
+							end
+						end
+					end
+				end
+			end
+		end
+		if includeCloud then
+			for _, fn in ipairs(CloudRbmFiles) do
+				if fn ~= "None" and not seen[fn] then
+					seen[fn] = true
+					table.insert(list, fn)
+				end
+			end
+		end
+		if #list == 0 then table.insert(list, "None") end
 		return list
 	end
 
-	local copierDD = CardModSkin:CreateDropdown({
-		Name = "Ingame Player Copier",
-		Options = GetPlayerNames(),
-		Default = GetPlayerNames()[1],
-		Callback = function(opt)
-			if opt ~= "No Players" then
-				SelectedCopierPlayer = opt
+	local function SaveUserIdToRbmFolder(userQuery, targetSubFolder, customTag)
+		local cleanQuery = tostring(userQuery or ""):match("^%s*(.-)%s*$")
+		if cleanQuery == "" then return false end
+		local uid = tonumber(cleanQuery:match("^(%d+)"))
+		if not uid then
+			local okId, resId = pcall(function() return Players:GetUserIdFromNameAsync(cleanQuery) end)
+			if okId and resId then uid = resId end
+		end
+		if not uid then
+			MemoryUI:Notify({ Title = "Custom Character", Content = "Could not resolve User ID!", Duration = 2.5 })
+			return false
+		end
+		local okD, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserIdAsync(uid) end)
+		if not okD or not desc then return false end
+		local fn = tostring(customTag or cleanQuery):gsub("[^%w_%-]", "_") .. "_" .. tostring(uid) .. ".rbm"
+		if writefile then
+			EnsureFolders()
+			local payload = { userId = uid, name = cleanQuery, avatarData = { bodyColors = {
+				headColor = c3_to_hex(desc.HeadColor), torsoColor = c3_to_hex(desc.TorsoColor),
+				leftArmColor = c3_to_hex(desc.LeftArmColor), rightArmColor = c3_to_hex(desc.RightArmColor),
+				leftLegColor = c3_to_hex(desc.LeftLegColor), rightLegColor = c3_to_hex(desc.RightLegColor),
+			} } }
+			pcall(writefile, BASE_DIR .. "/" .. targetSubFolder .. "/" .. fn, HttpService:JSONEncode(payload))
+			MemoryUI:Notify({ Title = "Custom Character", Content = "Saved " .. fn .. " to " .. targetSubFolder, Duration = 2.5 })
+			return true
+		end
+		return false
+	end
+
+	local function ExtractCharacterToRbm(targetPlayerOrChar)
+		local targetChar = typeof(targetPlayerOrChar) == "Instance" and (targetPlayerOrChar:IsA("Player") and targetPlayerOrChar.Character or targetPlayerOrChar) or nil
+		local targetPlr = typeof(targetPlayerOrChar) == "Instance" and (targetPlayerOrChar:IsA("Player") and targetPlayerOrChar or Players:GetPlayerFromCharacter(targetChar)) or nil
+		local desc, rbmData, inspectList, _, nameToId = extract_character_outfit(targetChar, targetPlr)
+		return desc, rbmData, inspectList or {}, nameToId or {}
+	end
+
+	-- Wardrobe 547-Item Catalog + State + Engine (Sub-section 5.4)
+	local WARDROBE_SAVE_FILE = BASE_DIR .. "/nvl_win_wardrobe.json"
+	local WardrobeSaved = SafeReadJSON({ WARDROBE_SAVE_FILE, "NVL_Private/neverlose_wardrobe_data.json" }, { custom = {}, selected = {} })
+	WardrobeSaved.custom = WardrobeSaved.custom or {}
+	WardrobeSaved.selected = WardrobeSaved.selected or {}
+	local WardrobeCatalog = wardrobe_catalog
+	for custKey, custId in pairs(WardrobeSaved.custom) do
+		local cCat, cSlot, cName = tostring(custKey):match("^(.-)::(.-)::(.+)$")
+		if cCat and cSlot and cName and WardrobeCatalog[cCat] and WardrobeCatalog[cCat][cSlot] then
+			local exists = false
+			for _, it in ipairs(WardrobeCatalog[cCat][cSlot]) do
+				if it.name == cName then exists = true; break end
 			end
-		end,
-	})
-	CardModSkin:CreateButton({
-		Name = "Copy Ingame Player",
-		Callback = function()
-			if SelectedCopierPlayer ~= "" then
-				CopyIngamePlayer(SelectedCopierPlayer)
+			if not exists then
+				table.insert(WardrobeCatalog[cCat][slot or cSlot], { name = cName, id = tostring(custId) })
 			end
-		end,
-	})
-	NVL_Connect(Players.PlayerAdded, function()
-		if copierDD and copierDD.Refresh then pcall(copierDD.Refresh, GetPlayerNames()) end
+		end
+	end
+
+	local WardrobeState = {
+		Enabled = false,
+		Mode = "Freedom",
+		Category = "1. Accessories",
+		Slot = "Head",
+		CustomIdInput = "",
+		CustomNameInput = "",
+		EquippedInstances = {},
+	}
+	local function SaveWardrobeState()
+		SafeWriteJSON(WARDROBE_SAVE_FILE, WardrobeSaved)
+	end
+	local function ClearWardrobeEquipped()
+		for k, inst in pairs(WardrobeState.EquippedInstances) do
+			safe_destroy_item(inst)
+			WardrobeState.EquippedInstances[k] = nil
+		end
+		local char = lp and lp.Character
+		if char then
+			for _, ch in ipairs(char:GetChildren()) do
+				if ch:GetAttribute("NVL_Wardrobe") then
+					safe_destroy_item(ch)
+				end
+			end
+		end
+	end
+	local function SyncWardrobeItems()
+		if not WardrobeState.Enabled then
+			ClearWardrobeEquipped()
+			return
+		end
+		local char = lp and lp.Character
+		if not char then return end
+		SnapshotOriginalAvatar()
+		local head = char:FindFirstChild("Head")
+		local wantedIds = {}
+		local mode = WardrobeState.Mode
+		for cat, slots in pairs(WardrobeCatalog) do
+			for slot, list in pairs(slots) do
+				local key = mode .. "::" .. cat .. "::" .. slot
+				local selList = WardrobeSaved.selected[key] or {}
+				for _, selName in ipairs(selList) do
+					for _, it in ipairs(list) do
+						if it.name == selName then
+							if cat == "3. Head & Body" and (slot == "Torso" or slot == "Arms" or slot == "Legs") then
+								apply_wardrobe_limb(slot, it.id)
+							elseif cat == "3. Head & Body" and slot == "Skin" and tonumber(it.id) then
+								local okBc, bcCol = pcall(function() return BrickColor.new(tonumber(it.id)).Color end)
+								if okBc and bcCol then SetSkinColor(bcCol) end
+							else
+								for oneId in tostring(it.id):gmatch("%d+") do
+									wantedIds[oneId] = true
+								end
+							end
+							break
+						end
+					end
+				end
+			end
+		end
+		for instKey, inst in pairs(WardrobeState.EquippedInstances) do
+			local wid = inst and inst:GetAttribute("NVL_Wardrobe_ID")
+			if not wid or not wantedIds[wid] or not inst.Parent then
+				safe_destroy_item(inst)
+				WardrobeState.EquippedInstances[instKey] = nil
+			end
+		end
+		for idStr, _ in pairs(wantedIds) do
+			local instKey = "ID_" .. idStr
+			if not WardrobeState.EquippedInstances[instKey] or not WardrobeState.EquippedInstances[instKey].Parent then
+				task.spawn(function()
+					local objs = cached_get_obj(idStr)
+					if not objs or not char.Parent or not WardrobeState.Enabled then return end
+					for _, obj in ipairs(objs) do
+						local clone = obj:Clone()
+						clone.Name = "NVL_Wardrobe_" .. idStr
+						clone:SetAttribute("NVL_Wardrobe", true)
+						clone:SetAttribute("NVL_Wardrobe_ID", idStr)
+						if clone:IsA("Accessory") and weld_accessory_to_char then
+							weld_accessory_to_char(clone, char, head, { AssetId = tonumber(idStr) }, nil)
+							WardrobeState.EquippedInstances[instKey] = clone
+							break
+						elseif clone:IsA("Shirt") or clone:IsA("Pants") or clone:IsA("ShirtGraphic") then
+							clone.Parent = char
+							WardrobeState.EquippedInstances[instKey] = clone
+							break
+						end
+					end
+				end)
+			end
+		end
+	end
+	getgenv()._NVL_SyncWardrobeAfterChar = SyncWardrobeItems
+
+	-- Auto-reapply Custom Character across Respawns
+	NVL_Connect(lp.CharacterAdded, function(newChar)
+		local hum = newChar:WaitForChild("Humanoid", 10)
+		local head = newChar:WaitForChild("Head", 10)
+		local hrp = newChar:WaitForChild("HumanoidRootPart", 10)
+		if not hum or not head or not hrp then return end
+		-- Wait for Roblox server appearance to finish loading (with 2.5s timeout) so it doesn't overwrite Custom Character
+		if lp.HasAppearanceLoaded and not lp:HasAppearanceLoaded() then
+			local loaded = false
+			local conn = lp.CharacterAppearanceLoaded:Connect(function(loadedChar)
+				if loadedChar == newChar then loaded = true end
+			end)
+			local t0 = os.clock()
+			while not loaded and os.clock() - t0 < 2.5 and newChar.Parent do
+				task.wait(0.05)
+			end
+			conn:Disconnect()
+		end
+		task.wait(0.15)
+		if lp.Character ~= newChar or not newChar.Parent then return end
+		pre_korblox_leg_state = nil
+		hidden_right_foot_accs = {}
+		snapshot_default_avatar(newChar)
+		if flags["custom_character"] or BodySystemState.AutoReapply then
+			if active_custom_desc then
+				apply_custom_character(active_custom_desc)
+			elseif BodySystemState.LastUserQuery then
+				ApplyCustomCharacter(BodySystemState.LastUserQuery)
+			end
+		elseif flags["misc_korblox"] and do_korblox then
+			do_korblox(true)
+		end
+		if WardrobeState.Enabled then
+			task.delay(0.3, SyncWardrobeItems)
+		end
 	end)
-	NVL_Connect(Players.PlayerRemoving, function()
-		task.defer(function()
-			if copierDD and copierDD.Refresh then pcall(copierDD.Refresh, GetPlayerNames()) end
+	-- ====================================================================
+	-- PART 3: FLOATING POPUPS (SKIN COLOR LEGEND + 3D PLAYER OUTFIT INSPECTOR)
+	-- ====================================================================
+	local LegendPopup = Instance.new("Frame")
+	LegendPopup.Name = "NVL_SkinColorLegend"
+	LegendPopup.Parent = OverlayGui
+	LegendPopup.Size = UDim2.new(0, 290, 0, 215)
+	LegendPopup.Position = UDim2.new(0.5, -145, 0.5, -108)
+	LegendPopup.BackgroundColor3 = Color3.fromRGB(12, 12, 13)
+	LegendPopup.BorderSizePixel = 0
+	LegendPopup.Visible = false
+	LegendPopup.Active = true
+	LegendPopup.ZIndex = 300
+	Instance.new("UICorner", LegendPopup).CornerRadius = UDim.new(0, 8)
+	local legStroke = Instance.new("UIStroke", LegendPopup)
+	legStroke.Color = Color3.fromRGB(186, 145, 252)
+	legStroke.Thickness = 1
+	do
+		local hdr = Instance.new("TextLabel", LegendPopup)
+		hdr.Size = UDim2.new(1, -40, 0, 32)
+		hdr.Position = UDim2.new(0, 12, 0, 0)
+		hdr.BackgroundTransparency = 1
+		hdr.Font = Enum.Font.GothamBold
+		hdr.Text = "Skin Tag & Color Legend"
+		hdr.TextColor3 = Color3.fromRGB(235, 235, 245)
+		hdr.TextSize = 12
+		hdr.TextXAlignment = Enum.TextXAlignment.Left
+		hdr.ZIndex = 301
+
+		local closeB = Instance.new("TextButton", LegendPopup)
+		closeB.Size = UDim2.new(0, 24, 0, 24)
+		closeB.Position = UDim2.new(1, -30, 0, 4)
+		closeB.BackgroundColor3 = Color3.fromRGB(28, 16, 20)
+		closeB.Text = "X"
+		closeB.Font = Enum.Font.GothamBold
+		closeB.TextSize = 11
+		closeB.TextColor3 = Color3.fromRGB(240, 85, 85)
+		closeB.ZIndex = 301
+		Instance.new("UICorner", closeB).CornerRadius = UDim.new(0, 5)
+		closeB.MouseButton1Click:Connect(function() LegendPopup.Visible = false end)
+
+		local entries = {
+			{ tag = "Rich / Korblox", col = Color3.fromRGB(85, 175, 255), desc = "High-value / Korblox / Headless outfits" },
+			{ tag = "Y2K / Aesthetic", col = Color3.fromRGB(245, 130, 205), desc = "Soft pastel, doll, preppy & coquette" },
+			{ tag = "Grunge / Dark", col = Color3.fromRGB(165, 120, 255), desc = "Gothic, street, dark tactical styles" },
+			{ tag = "Favourite (⭐)", col = Color3.fromRGB(255, 205, 70), desc = "Pinned to top of preset & emote lists" },
+			{ tag = "Cloud (.rbm)", col = Color3.fromRGB(80, 225, 150), desc = "Synced from GitHub Character repository" },
+		}
+		for i, e in ipairs(entries) do
+			local row = Instance.new("Frame", LegendPopup)
+			row.Size = UDim2.new(1, -24, 0, 30)
+			row.Position = UDim2.new(0, 12, 0, 34 + (i - 1) * 34)
+			row.BackgroundColor3 = Color3.fromRGB(14, 14, 16)
+			row.BorderSizePixel = 0
+			row.ZIndex = 301
+			Instance.new("UICorner", row).CornerRadius = UDim.new(0, 5)
+
+			local dot = Instance.new("Frame", row)
+			dot.Size = UDim2.new(0, 8, 0, 8)
+			dot.Position = UDim2.new(0, 10, 0.5, -4)
+			dot.BackgroundColor3 = e.col
+			dot.BorderSizePixel = 0
+			dot.ZIndex = 302
+			Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+			local t1 = Instance.new("TextLabel", row)
+			t1.Size = UDim2.new(0, 105, 1, 0)
+			t1.Position = UDim2.new(0, 24, 0, 0)
+			t1.BackgroundTransparency = 1
+			t1.Font = Enum.Font.GothamBold
+			t1.Text = e.tag
+			t1.TextColor3 = e.col
+			t1.TextSize = 10.5
+			t1.TextXAlignment = Enum.TextXAlignment.Left
+			t1.ZIndex = 302
+
+			local t2 = Instance.new("TextLabel", row)
+			t2.Size = UDim2.new(1, -135, 1, 0)
+			t2.Position = UDim2.new(0, 130, 0, 0)
+			t2.BackgroundTransparency = 1
+			t2.Font = Enum.Font.GothamMedium
+			t2.Text = e.desc
+			t2.TextColor3 = Color3.fromRGB(165, 168, 180)
+			t2.TextSize = 9.5
+			t2.TextXAlignment = Enum.TextXAlignment.Left
+			t2.ZIndex = 302
+		end
+	end
+
+	-- 3D Click-to-Inspect Outfit Panel (Imported from NVL.lua: Panel 1 Profile + Panel 2 View Outfit)
+	local ClickInspectEnabled = false
+	local OpenPlayerInspector = nil
+	local OnCopierUpdatedCallback = nil
+	;(function()
+		-- PHAN 2: FLOATING PANEL "TARGET PLAYER INSPECTOR" (EXACT REPLICA CUA ANH)
+		-- =====================================================================
+		local last_extracted_desc = nil
+		local last_extracted_rbm = nil
+		local last_extracted_list = nil
+		local last_extracted_csv = nil
+		local function refresh_inspect_dropdown(inspectList, nameToId)
+			if OnCopierUpdatedCallback then
+				pcall(OnCopierUpdatedCallback, nil, inspectList, nameToId, last_extracted_desc, last_extracted_rbm)
+			end
+		end
+
+		local inspected_desc = nil
+		local inspected_inspect_list = {}
+		local inspected_all_ids_csv = ""
+		local inspected_rbm_data = nil
+		-- =====================================================================
+		-- PANEL-LEVEL BOUNDARY ISOLATION (Tách biệt riêng panel, tự do chuột game)
+		-- =====================================================================
+		local player_menu_panel = nil
+		local view_outfit_panel = nil
+		local open_view_outfit_window = nil
+		local vo_target_model = nil
+		local vo_local_template = nil
+		local vo_active_preview_model = nil
+
+		local function cleanup_vo_models()
+			if vo_active_preview_model then
+				pcall(function() vo_active_preview_model:Destroy() end)
+				vo_active_preview_model = nil
+			end
+			if vo_target_model then
+				pcall(function() vo_target_model:Destroy() end)
+				vo_target_model = nil
+			end
+			if vo_local_template then
+				pcall(function() vo_local_template:Destroy() end)
+				vo_local_template = nil
+			end
+		end
+
+		local function close_all_inspector_panels()
+			getgenv()._nvl_inspector_open = false
+			if player_menu_panel then player_menu_panel.Visible = false end
+			if view_outfit_panel then view_outfit_panel.Visible = false end
+			cleanup_vo_models()
+		end
+
+		-- =====================================================================
+		-- [PANEL 1] AUTHENTIC CATALOG PLAYER PROFILE MENU (ANH 2)
+		-- 360x300 Olive/Green theme, Avatar Headshot, 3D Preview, 6 Full Buttons
+		-- =====================================================================
+		player_menu_panel = library:create("Frame", {
+			Parent = library.gui,
+			Name = "NVL_CatalogPlayerMenuPanel",
+			Size = UDim2.new(0, 360, 0, 300),
+			Position = UDim2.new(0.5, -180, 0.5, -150),
+			BackgroundColor3 = Color3.fromRGB(44, 60, 48),
+			BorderSizePixel = 0,
+			ZIndex = 400,
+			Visible = false,
+			Active = true,
+			Selectable = true,
+		})
+		library:create("UICorner", { Parent = player_menu_panel, CornerRadius = UDim.new(0, 14) })
+		library:create("UIStroke", {
+			Parent = player_menu_panel,
+			Color = Color3.fromRGB(60, 84, 68),
+			Thickness = 1.5,
+			Transparency = 0.2,
+		})
+
+		-- Drop Shadow / Depth Frame riêng biệt cho Panel 1 (Không ảnh hưởng toàn màn hình)
+		local pm_shadow = library:create("Frame", {
+			Parent = player_menu_panel,
+			Name = "PanelShadow",
+			Size = UDim2.new(1, 14, 1, 14),
+			Position = UDim2.new(0, -7, 0, -7),
+			BackgroundColor3 = Color3.fromRGB(15, 22, 17),
+			BackgroundTransparency = 0.45,
+			BorderSizePixel = 0,
+			ZIndex = 399,
+		})
+		library:create("UICorner", { Parent = pm_shadow, CornerRadius = UDim.new(0, 18) })
+
+		-- Header Bar (Draggable handle)
+		local pm_header_bar = library:create("Frame", {
+			Parent = player_menu_panel,
+			Size = UDim2.new(1, 0, 0, 42),
+			Position = UDim2.new(0, 0, 0, 0),
+			BackgroundTransparency = 1,
+			ZIndex = 402,
+		})
+
+		local is_pm_dragging = false
+		local pm_drag_start = nil
+		local pm_start_pos = nil
+
+		pm_header_bar.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				is_pm_dragging = true
+				pm_drag_start = input.Position
+				pm_start_pos = player_menu_panel.Position
+			end
 		end)
+
+		UserInputService.InputChanged:Connect(function(input)
+			if is_pm_dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+				local delta = input.Position - pm_drag_start
+				player_menu_panel.Position = UDim2.new(
+					pm_start_pos.X.Scale, pm_start_pos.X.Offset + delta.X,
+					pm_start_pos.Y.Scale, pm_start_pos.Y.Offset + delta.Y
+				)
+			end
+		end)
+
+		UserInputService.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				is_pm_dragging = false
+			end
+		end)
+
+		-- Avatar Headshot Image at Top Left
+		local pm_avatar_icon = library:create("ImageLabel", {
+			Parent = pm_header_bar,
+			Size = UDim2.new(0, 28, 0, 28),
+			Position = UDim2.new(0, 12, 0, 7),
+			BackgroundTransparency = 1,
+			Image = "rbxthumb://type=AvatarHeadShot&id=1&w=48&h=48",
+			ZIndex = 403,
+		})
+		library:create("UICorner", { Parent = pm_avatar_icon, CornerRadius = UDim.new(1, 0) })
+
+		-- Title Label: DisplayName (@Username)
+		local pm_username_label = library:create("TextLabel", {
+			Parent = pm_header_bar,
+			Size = UDim2.new(1, -85, 1, 0),
+			Position = UDim2.new(0, 46, 0, 0),
+			BackgroundTransparency = 1,
+			Text = "Player (@Username)",
+			TextColor3 = Color3.fromRGB(255, 255, 255),
+			Font = Enum.Font.GothamBold,
+			TextSize = 14,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 403,
+		})
+
+		-- Close Button: White 'X' (Crisp Gotham font, zero broken square glyph)
+		local pm_close_btn = library:create("TextButton", {
+			Parent = pm_header_bar,
+			Size = UDim2.new(0, 26, 0, 26),
+			Position = UDim2.new(1, -32, 0, 8),
+			BackgroundTransparency = 1,
+			Text = "X",
+			TextColor3 = Color3.fromRGB(255, 255, 255),
+			Font = Enum.Font.GothamBold,
+			TextSize = 18,
+			ZIndex = 450,
+		})
+		pm_close_btn.MouseEnter:Connect(function() pm_close_btn.TextColor3 = Color3.fromRGB(255, 100, 100) end)
+		pm_close_btn.MouseLeave:Connect(function() pm_close_btn.TextColor3 = Color3.fromRGB(255, 255, 255) end)
+		pm_close_btn.MouseButton1Click:Connect(close_all_inspector_panels)
+
+		-- Left Column: 3D Character Viewport Preview (360° Orbit)
+		local pm_vp_frame = library:create("ViewportFrame", {
+			Parent = player_menu_panel,
+			Size = UDim2.new(0, 155, 0, 215),
+			Position = UDim2.new(0, 14, 0, 42),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Ambient = Color3.fromRGB(180, 180, 180),
+			LightColor = Color3.fromRGB(255, 255, 255),
+			LightDirection = Vector3.new(-1, -1, -1),
+			ZIndex = 401,
+		})
+		local pm_vp_cam = Instance.new("Camera")
+		pm_vp_cam.Parent = pm_vp_frame
+		pm_vp_frame.CurrentCamera = pm_vp_cam
+		local pm_vp_world = Instance.new("WorldModel")
+		pm_vp_world.Parent = pm_vp_frame
+
+		local pm_preview_yaw = 0
+		local is_pm_vp_dragging = false
+		local pm_drag_start_x = 0
+
+		pm_vp_frame.InputBegan:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 then
+				is_pm_vp_dragging = true
+				pm_drag_start_x = inp.Position.X
+			end
+		end)
+
+		UserInputService.InputEnded:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 then
+				is_pm_vp_dragging = false
+			end
+		end)
+
+		UserInputService.InputChanged:Connect(function(inp)
+			if is_pm_vp_dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
+				local deltaX = inp.Position.X - pm_drag_start_x
+				pm_drag_start_x = inp.Position.X
+				pm_preview_yaw = pm_preview_yaw - (deltaX * 0.02)
+				local root = pm_vp_world:FindFirstChild("HumanoidRootPart", true) or pm_vp_world:FindFirstChild("Torso", true) or pm_vp_world:FindFirstChild("UpperTorso", true)
+				if root then
+					root.CFrame = CFrame.new(0, 0, 0) * CFrame.Angles(0, pm_preview_yaw, 0)
+				end
+			end
+		end)
+
+		-- Pink Heart Box at Bottom-Left: ♡ 132
+		local pm_heart_box = library:create("Frame", {
+			Parent = player_menu_panel,
+			Size = UDim2.new(0, 155, 0, 30),
+			Position = UDim2.new(0, 14, 1, -38),
+			BackgroundTransparency = 1,
+			ZIndex = 402,
+		})
+		library:create("TextLabel", {
+			Parent = pm_heart_box,
+			Size = UDim2.new(0, 24, 1, 0),
+			Position = UDim2.new(0, 4, 0, 0),
+			BackgroundTransparency = 1,
+			Text = "♡",
+			TextColor3 = Color3.fromRGB(255, 120, 140),
+			Font = Enum.Font.GothamBold,
+			TextSize = 22,
+			ZIndex = 403,
+		})
+		local pm_heart_count = library:create("TextLabel", {
+			Parent = pm_heart_box,
+			Size = UDim2.new(1, -32, 1, 0),
+			Position = UDim2.new(0, 30, 0, 0),
+			BackgroundTransparency = 1,
+			Text = "132",
+			TextColor3 = Color3.fromRGB(255, 135, 155),
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 403,
+		})
+
+		-- Right Column: 6 Full Action Buttons
+		local pm_btn_col = library:create("Frame", {
+			Parent = player_menu_panel,
+			Size = UDim2.new(0, 165, 0, 246),
+			Position = UDim2.new(0, 180, 0, 44),
+			BackgroundTransparency = 1,
+			ZIndex = 402,
+		})
+		local pm_btn_layout = Instance.new("UIListLayout")
+		pm_btn_layout.FillDirection = Enum.FillDirection.Vertical
+		pm_btn_layout.Padding = UDim.new(0, 6)
+		pm_btn_layout.SortOrder = Enum.SortOrder.LayoutOrder
+		pm_btn_layout.Parent = pm_btn_col
+
+		local function make_catalog_action_btn(text, callback)
+			local btn = library:create("TextButton", {
+				Parent = pm_btn_col,
+				Size = UDim2.new(1, 0, 0, 35),
+				BackgroundColor3 = Color3.fromRGB(54, 74, 60),
+				BorderSizePixel = 0,
+				Text = text,
+				TextColor3 = Color3.fromRGB(255, 255, 255),
+				Font = Enum.Font.GothamBold,
+				TextSize = 14,
+				AutoButtonColor = false,
+				ZIndex = 403,
+			})
+			library:create("UICorner", { Parent = btn, CornerRadius = UDim.new(0, 8) })
+			btn.MouseEnter:Connect(function() btn.BackgroundColor3 = Color3.fromRGB(68, 96, 78) end)
+			btn.MouseLeave:Connect(function() btn.BackgroundColor3 = Color3.fromRGB(54, 74, 60) end)
+			btn.MouseButton1Click:Connect(callback)
+			return btn
+		end
+
+		-- Button 1: Wear Outfit
+		make_catalog_action_btn("Wear Outfit", function()
+			if inspected_player and inspected_player.Character then
+				CopyOutfitFromPlayer(inspected_player); local ok = true
+				if ok and library and library.notification then
+					library:notification({ text = "👕 Applied outfit from " .. (inspected_player.DisplayName or inspected_player.Name), time = 2.5 })
+				end
+			end
+		end)
+
+		-- Button 2: View Outfit (Opens full View Outfit window Image 1)
+		make_catalog_action_btn("View Outfit", function()
+			if inspected_player then
+				if open_view_outfit_window then
+					open_view_outfit_window(inspected_player)
+				end
+			end
+		end)
+
+		-- Button 3: Send Robux
+		make_catalog_action_btn("Send Robux", function()
+			if inspected_player and library and library.notification then
+				library:notification({ text = "💸 Send Robux to @" .. inspected_player.Name, time = 2.5 })
+			end
+		end)
+
+		-- Button 4: Add Friend
+		make_catalog_action_btn("Add Friend", function()
+			if inspected_player and inspected_player ~= LocalPlayer then
+				pcall(function() StarterGui:SetCore("PromptSendFriendRequest", inspected_player) end)
+			end
+		end)
+
+		-- Button 5: Hide User / Unhide User
+		local hide_btn = nil
+		hide_btn = make_catalog_action_btn("Hide User", function()
+			if inspected_player and inspected_player.Character then
+				local isHidden = false
+				for _, p in ipairs(inspected_player.Character:GetDescendants()) do
+					if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+						p.LocalTransparencyModifier = (p.LocalTransparencyModifier > 0.5) and 0 or 1
+						isHidden = (p.LocalTransparencyModifier > 0.5)
+					end
+				end
+				hide_btn.Text = isHidden and "Unhide User" or "Hide User"
+			end
+		end)
+
+		-- Button 6: Block User
+		make_catalog_action_btn("Block User", function()
+			if inspected_player and inspected_player ~= LocalPlayer then
+				pcall(function() StarterGui:SetCore("PromptBlockPlayer", inspected_player) end)
+			end
+		end)
+
+		-- =====================================================================
+		-- [PANEL 2] VIEW OUTFIT CATALOG WINDOW (ANH 1)
+		-- 360° XYZ Orbit Character, 2-Column Asset Grid, Real Robux Icon,
+		-- 27-Category Hover Preview, Purchase Button
+		-- =====================================================================
+		view_outfit_panel = library:create("Frame", {
+			Parent = library.gui,
+			Name = "NVL_ViewOutfitPanel",
+			Size = UDim2.new(0, 560, 0, 375),
+			Position = UDim2.new(0.5, -280, 0.5, -187),
+			BackgroundColor3 = Color3.fromRGB(28, 30, 36),
+			BorderSizePixel = 0,
+			ZIndex = 410,
+			Visible = false,
+			Active = true,
+			Selectable = true,
+		})
+		library:create("UICorner", { Parent = view_outfit_panel, CornerRadius = UDim.new(0, 12) })
+		library:create("UIStroke", {
+			Parent = view_outfit_panel,
+			Color = Color3.fromRGB(52, 56, 68),
+			Thickness = 1.5,
+			Transparency = 0.2,
+		})
+
+		-- Drop Shadow / Depth Frame riêng biệt cho Panel 2 (Không ảnh hưởng toàn màn hình)
+		local vo_shadow = library:create("Frame", {
+			Parent = view_outfit_panel,
+			Name = "PanelShadow",
+			Size = UDim2.new(1, 14, 1, 14),
+			Position = UDim2.new(0, -7, 0, -7),
+			BackgroundColor3 = Color3.fromRGB(10, 12, 16),
+			BackgroundTransparency = 0.45,
+			BorderSizePixel = 0,
+			ZIndex = 409,
+		})
+		library:create("UICorner", { Parent = vo_shadow, CornerRadius = UDim.new(0, 16) })
+
+		-- Header Bar (Draggable handle & Close button)
+		local vo_header_bar = library:create("Frame", {
+			Parent = view_outfit_panel,
+			Size = UDim2.new(1, 0, 0, 38),
+			Position = UDim2.new(0, 0, 0, 0),
+			BackgroundTransparency = 1,
+			ZIndex = 412,
+		})
+
+		local is_vo_dragging = false
+		local vo_drag_start = nil
+		local vo_start_pos = nil
+
+		vo_header_bar.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				is_vo_dragging = true
+				vo_drag_start = input.Position
+				vo_start_pos = view_outfit_panel.Position
+			end
+		end)
+
+		UserInputService.InputChanged:Connect(function(input)
+			if is_vo_dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+				local delta = input.Position - vo_drag_start
+				view_outfit_panel.Position = UDim2.new(
+					vo_start_pos.X.Scale, vo_start_pos.X.Offset + delta.X,
+					vo_start_pos.Y.Scale, vo_start_pos.Y.Offset + delta.Y
+				)
+			end
+		end)
+
+		UserInputService.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				is_vo_dragging = false
+			end
+		end)
+
+		-- Title Label: @Username's Outfit
+		local vo_title_label = library:create("TextLabel", {
+			Parent = vo_header_bar,
+			Size = UDim2.new(1, -70, 1, 0),
+			Position = UDim2.new(0, 216, 0, 0),
+			BackgroundTransparency = 1,
+			Text = "@Username's Outfit",
+			TextColor3 = Color3.fromRGB(255, 255, 255),
+			Font = Enum.Font.GothamBold,
+			TextSize = 17,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 413,
+		})
+
+		-- Close Button: White 'X'
+		local vo_close_btn = library:create("TextButton", {
+			Parent = vo_header_bar,
+			Size = UDim2.new(0, 26, 0, 26),
+			Position = UDim2.new(1, -34, 0, 6),
+			BackgroundTransparency = 1,
+			Text = "X",
+			TextColor3 = Color3.fromRGB(240, 245, 255),
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			ZIndex = 450,
+		})
+		vo_close_btn.MouseEnter:Connect(function() vo_close_btn.TextColor3 = Color3.fromRGB(255, 90, 90) end)
+		vo_close_btn.MouseLeave:Connect(function() vo_close_btn.TextColor3 = Color3.fromRGB(240, 245, 255) end)
+		vo_close_btn.MouseButton1Click:Connect(close_all_inspector_panels)
+
+		-- Left Column: Full 3D Character Viewport (360° XYZ Orbit, NO wear button)
+		local vo_left_col = library:create("Frame", {
+			Parent = view_outfit_panel,
+			Size = UDim2.new(0, 195, 1, -48),
+			Position = UDim2.new(0, 12, 0, 38),
+			BackgroundColor3 = Color3.fromRGB(24, 26, 32),
+			BorderSizePixel = 0,
+			ZIndex = 411,
+		})
+		library:create("UICorner", { Parent = vo_left_col, CornerRadius = UDim.new(0, 10) })
+		library:create("UIStroke", {
+			Parent = vo_left_col,
+			Color = Color3.fromRGB(42, 46, 56),
+			Thickness = 1,
+			Transparency = 0.5,
+		})
+
+		-- Reset Camera / 3D Orbit Badge
+		local vo_reset_cam_btn = library:create("TextButton", {
+			Parent = vo_left_col,
+			Size = UDim2.new(0, 28, 0, 22),
+			Position = UDim2.new(0, 8, 0, 8),
+			BackgroundTransparency = 0.5,
+			BackgroundColor3 = Color3.fromRGB(32, 36, 46),
+			BorderSizePixel = 0,
+			Text = "3D",
+			TextColor3 = Color3.fromRGB(220, 225, 240),
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+			ZIndex = 420,
+		})
+		library:create("UICorner", { Parent = vo_reset_cam_btn, CornerRadius = UDim.new(0, 6) })
+
+		-- 3D Character ViewportFrame
+		local vo_vp_frame = library:create("ViewportFrame", {
+			Parent = vo_left_col,
+			Size = UDim2.new(1, 0, 1, 0),
+			Position = UDim2.new(0, 0, 0, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Ambient = Color3.fromRGB(200, 200, 200),
+			LightColor = Color3.fromRGB(255, 255, 255),
+			LightDirection = Vector3.new(-1, -1.5, -1),
+			ZIndex = 415,
+		})
+		local vo_vp_cam = Instance.new("Camera")
+		vo_vp_cam.Parent = vo_vp_frame
+		vo_vp_frame.CurrentCamera = vo_vp_cam
+		local vo_vp_world = Instance.new("WorldModel")
+		vo_vp_world.Parent = vo_vp_frame
+
+		-- 360° XYZ Camera Math
+		local vo_cam_yaw = 0
+		local vo_cam_pitch = 0
+		local vo_cam_center = Vector3.new(0, 0.35, 0)
+		local vo_cam_dist = 5.6
+		local is_vo_vp_dragging = false
+		local vo_last_mouse = Vector2.zero
+
+		local function update_vo_vp_cam(override_center, override_dist, override_yaw)
+			local c = override_center or vo_cam_center
+			local d = override_dist or vo_cam_dist
+			local y = override_yaw or vo_cam_yaw
+			local p = vo_cam_pitch
+			local rot = CFrame.Angles(0, y, 0) * CFrame.Angles(p, 0, 0)
+			local pos = c + (rot * Vector3.new(0, 0, d))
+			vo_vp_cam.CFrame = CFrame.lookAt(pos, c)
+		end
+
+		vo_reset_cam_btn.MouseButton1Click:Connect(function()
+			vo_cam_yaw = 0
+			vo_cam_pitch = 0
+			vo_cam_dist = 5.6
+			update_vo_vp_cam()
+		end)
+
+		vo_vp_frame.InputBegan:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 then
+				is_vo_vp_dragging = true
+				vo_last_mouse = UserInputService:GetMouseLocation()
+			end
+		end)
+
+		UserInputService.InputEnded:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 then
+				is_vo_vp_dragging = false
+			end
+		end)
+
+		UserInputService.InputChanged:Connect(function(inp)
+			if is_vo_vp_dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
+				local cur_mouse = UserInputService:GetMouseLocation()
+				local delta = cur_mouse - vo_last_mouse
+				vo_last_mouse = cur_mouse
+				vo_cam_yaw = vo_cam_yaw - (delta.X * 0.015)
+				vo_cam_pitch = math.clamp(vo_cam_pitch + (delta.Y * 0.015), -1.2, 1.2)
+				update_vo_vp_cam()
+			elseif inp.UserInputType == Enum.UserInputType.MouseWheel then
+				vo_cam_dist = math.clamp(vo_cam_dist - (inp.Position.Z * 0.5), 1.8, 10.0)
+				update_vo_vp_cam()
+			end
+		end)
+
+		-- Right Column: Asset Grid + Bottom Bar
+		local vo_right_col = library:create("Frame", {
+			Parent = view_outfit_panel,
+			Size = UDim2.new(1, -224, 1, -48),
+			Position = UDim2.new(0, 214, 0, 38),
+			BackgroundTransparency = 1,
+			ZIndex = 411,
+		})
+
+		local vo_asset_scroll = library:create("ScrollingFrame", {
+			Parent = vo_right_col,
+			Size = UDim2.new(1, 0, 1, -40),
+			Position = UDim2.new(0, 0, 0, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 3,
+			ScrollBarImageColor3 = Color3.fromRGB(80, 85, 105),
+			CanvasSize = UDim2.new(0, 0, 0, 0),
+			ZIndex = 415,
+		})
+
+		library:create("UIGridLayout", {
+			Parent = vo_asset_scroll,
+			CellSize = UDim2.new(0, 154, 0, 155),
+			CellPadding = UDim2.new(0, 8, 0, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		})
+
+		-- Bottom Bar: Total Price + Purchase Button
+		local vo_bottom_bar = library:create("Frame", {
+			Parent = vo_right_col,
+			Size = UDim2.new(1, 0, 0, 36),
+			Position = UDim2.new(0, 0, 1, -36),
+			BackgroundTransparency = 1,
+			ZIndex = 415,
+		})
+
+		local vo_total_robux_icon = library:create("ImageLabel", {
+			Parent = vo_bottom_bar,
+			Size = UDim2.new(0, 16, 0, 16),
+			Position = UDim2.new(0, 4, 0.5, -8),
+			BackgroundTransparency = 1,
+			Image = "rbxasset://textures/ui/common/robux_small.png",
+			ImageColor3 = Color3.fromRGB(255, 255, 255),
+			ZIndex = 417,
+		})
+
+		local vo_total_price_label = library:create("TextLabel", {
+			Parent = vo_bottom_bar,
+			Size = UDim2.new(0.5, -24, 1, 0),
+			Position = UDim2.new(0, 24, 0, 0),
+			BackgroundTransparency = 1,
+			Text = "0",
+			TextColor3 = Color3.fromRGB(255, 255, 255),
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 416,
+		})
+
+		local vo_purchase_btn = library:create("TextButton", {
+			Parent = vo_bottom_bar,
+			Size = UDim2.new(0, 100, 0, 30),
+			Position = UDim2.new(1, -104, 0, 3),
+			BackgroundColor3 = Color3.fromRGB(48, 52, 64),
+			BorderSizePixel = 0,
+			Text = "Purchase",
+			TextColor3 = Color3.fromRGB(245, 248, 255),
+			Font = Enum.Font.GothamBold,
+			TextSize = 12,
+			ZIndex = 416,
+		})
+		library:create("UICorner", { Parent = vo_purchase_btn, CornerRadius = UDim.new(0, 6) })
+		library:create("UIStroke", {
+			Parent = vo_purchase_btn,
+			Color = Color3.fromRGB(70, 75, 92),
+			Thickness = 1,
+			Transparency = 0.5,
+		})
+		vo_purchase_btn.MouseButton1Click:Connect(function()
+			if setclipboard and inspected_all_ids_csv ~= "" then
+				pcall(setclipboard, inspected_all_ids_csv)
+				if library and library.notification then
+					library:notification({ text = "📋 Copied all outfit Asset IDs!", time = 2.5 })
+				end
+			end
+		end)
+
+		-- Authentic Catalog Avatar Creator Camera CFrame Resolver
+		local function get_cam_cframe_for_asset(npc, propName, assetTypeName)
+			if not npc then return nil end
+			local hrp = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso") or npc:FindFirstChild("UpperTorso")
+			local head = npc:FindFirstChild("Head")
+			if not hrp or not head then return nil end
+
+			local p = propName or ""
+			local t = string.lower(assetTypeName or "")
+			local camPos, lookAtPos
+
+			if p == "MoodAnimation" or p == "Face" or p == "Head" or p == "HatAccessory" or p == "HairAccessory" or p == "FaceAccessory"
+				or t:find("hat") or t:find("hair") or t:find("face") or t:find("head") then
+				camPos = (head.CFrame + head.CFrame.LookVector * 2.5).Position
+				lookAtPos = head.Position
+			elseif p == "Torso" or p == "GraphicTShirt" or p == "Shirt" or p == "FrontAccessory"
+				or t:find("shirt") or t:find("jacket") or t:find("sweater") or t:find("front") or t:find("torso") then
+				camPos = (hrp.CFrame + hrp.CFrame.LookVector * 3.25).Position + Vector3.new(0, 0.5, 0)
+				lookAtPos = hrp.Position
+			elseif p == "NeckAccessory" or p == "ShouldersAccessory" or t:find("neck") or t:find("shoulder") then
+				camPos = (hrp.CFrame + hrp.CFrame.UpVector * (hrp.Size.Y * 0.5) + hrp.CFrame.LookVector * 2.25).Position
+				lookAtPos = (hrp.CFrame + hrp.CFrame.UpVector * (hrp.Size.Y * 0.5)).Position
+			elseif p == "WaistAccessory" or t:find("waist") then
+				camPos = (hrp.CFrame + hrp.CFrame.UpVector * (-hrp.Size.Y * 0.4) + hrp.CFrame.LookVector * 2.25).Position
+				lookAtPos = (hrp.CFrame + hrp.CFrame.UpVector * (-hrp.Size.Y * 0.4)).Position
+			elseif p == "BackAccessory" or t:find("back") then
+				camPos = (hrp.CFrame + hrp.CFrame.LookVector * -3).Position
+				lookAtPos = hrp.Position
+			elseif p == "LeftArm" or t:find("leftarm") then
+				camPos = (hrp.CFrame + hrp.CFrame.RightVector * -1.5 + hrp.CFrame.LookVector * 2.5).Position
+				lookAtPos = (hrp.CFrame + hrp.CFrame.RightVector * -1).Position
+			elseif p == "RightArm" or t:find("rightarm") then
+				camPos = (hrp.CFrame + hrp.CFrame.RightVector * 1.5 + hrp.CFrame.LookVector * 2.5).Position
+				lookAtPos = (hrp.CFrame + hrp.CFrame.RightVector * 1).Position
+			elseif p == "LeftLeg" or t:find("leftleg") or t:find("leftshoe") then
+				camPos = (hrp.CFrame + hrp.CFrame.RightVector * -1.5 + hrp.CFrame.UpVector * -2 + hrp.CFrame.LookVector * 2.5).Position
+				lookAtPos = (hrp.CFrame + hrp.CFrame.RightVector * -1 + hrp.CFrame.UpVector * -2).Position
+			elseif p == "RightLeg" or t:find("rightleg") or t:find("rightshoe") then
+				camPos = (hrp.CFrame + hrp.CFrame.RightVector * 1.5 + hrp.CFrame.UpVector * -2 + hrp.CFrame.LookVector * 2.5).Position
+				lookAtPos = (hrp.CFrame + hrp.CFrame.RightVector * 1 + hrp.CFrame.UpVector * -2).Position
+			elseif p == "Pants" or t:find("pants") or t:find("shorts") or t:find("dress") or t:find("skirt") then
+				camPos = (hrp.CFrame + hrp.CFrame.UpVector * 0.25 + hrp.CFrame.LookVector * 3.75).Position
+				lookAtPos = (hrp.CFrame + hrp.CFrame.UpVector * (-hrp.Size.Y * 0.5)).Position
+			elseif t:find("animation") or t:find("emote") then
+				camPos = (hrp.CFrame + hrp.CFrame.UpVector * 0.25 + hrp.CFrame.LookVector * 5).Position
+				lookAtPos = hrp.Position
+			else
+				camPos = (hrp.CFrame + hrp.CFrame.UpVector * 5).Position
+				lookAtPos = hrp.Position
+			end
+			return CFrame.lookAt(camPos, lookAtPos)
+		end
+
+		-- 27 Categories Exact Camera Position Hover Resolver (Fallback Orbit math):
+		local function get_asset_focus_cam_params(asset)
+			local rbmType = (asset.assetType and asset.assetType.name) or ""
+			local name = string.lower(asset.name or "")
+			local t = string.lower(rbmType)
+
+			if t == "head" or t == "hat" or t == "hair" or t == "hairaccessory" or t == "face" or t == "faceaccessory" or name:find("hat") or name:find("hair") or name:find("cap") or name:find("beanie") or name:find("horns") or name:find("glasses") or name:find("mask") or name:find("blood") then
+				return Vector3.new(0, 1.35, 0), 2.2, vo_cam_yaw
+			elseif t == "neck" or t == "neckaccessory" or name:find("necklace") or name:find("choker") or name:find("scarf") or name:find("collar") then
+				return Vector3.new(0, 0.95, 0), 2.3, vo_cam_yaw
+			elseif t == "shoulder" or t == "shoulderaccessory" or name:find("shoulder") or name:find("epaulet") or name:find("cape") then
+				return Vector3.new(0, 0.75, 0), 2.8, vo_cam_yaw
+			elseif t == "shirt" or t == "shirtaccessory" or t == "3d-shirt" or t == "tshirt" or t == "t-shirt" or t == "tshirtaccessory" or t == "3d-tshirt" or t == "jacket" or t == "jacketaccessory" or t == "sweater" or t == "sweateraccessory" or t == "front" or t == "frontaccessory" or t == "torso" or name:find("hoodie") or name:find("jacket") or name:find("sweater") or name:find("shirt") or name:find("top") then
+				return Vector3.new(0, 0.45, 0), 3.2, vo_cam_yaw
+			elseif t == "back" or t == "backaccessory" or name:find("wings") or name:find("backpack") or name:find("sword") or name:find("tail") then
+				return Vector3.new(0, 0.45, 0), 3.4, vo_cam_yaw + math.pi
+			elseif t == "waist" or t == "waistaccessory" or t == "shorts" or t == "shortsaccessory" or name:find("belt") or name:find("waist") then
+				return Vector3.new(0, -0.15, 0), 2.6, vo_cam_yaw
+			elseif t == "pants" or t == "pantsaccessory" or t == "3d-pants" or t == "skirt" or t == "dress" or t == "dressskirt" or t == "dressskirtaccessory" or name:find("pants") or name:find("jeans") or name:find("skirt") or name:find("dress") then
+				return Vector3.new(0, -0.65, 0), 3.5, vo_cam_yaw
+			elseif t == "shoes" or t == "shoesaccessory" or t == "leftleg" or t == "rightleg" or name:find("shoe") or name:find("boot") or name:find("sneaker") or name:find("heels") then
+				return Vector3.new(0, -1.35, 0), 2.4, vo_cam_yaw
+			else
+				return Vector3.new(0, 0.35, 0), 4.8, vo_cam_yaw
+			end
+		end
+
+		local function populate_view_outfit_grid(rbmData)
+			for _, c in ipairs(vo_asset_scroll:GetChildren()) do
+				if c:IsA("GuiObject") then c:Destroy() end
+			end
+
+			-- 100% Robust Asset Extraction (Extract from rbmData.assets, rbmData.avatarData.assets, or inspected_desc / character)
+			local assets = {}
+			if rbmData then
+				if type(rbmData.assets) == "table" and #rbmData.assets > 0 then
+					assets = rbmData.assets
+				elseif rbmData.avatarData and type(rbmData.avatarData.assets) == "table" and #rbmData.avatarData.assets > 0 then
+					assets = rbmData.avatarData.assets
+				end
+			end
+
+			-- Fallback: If assets array is empty, reconstruct from inspected_desc and inspected_player
+			if #assets == 0 then
+				local seen = {}
+				local function push_card_item(numId, defaultName, typeName, propName)
+					local n = tonumber(numId)
+					if n and n > 0 and not seen[n] then
+						seen[n] = true
+						table.insert(assets, {
+							id = n,
+							name = defaultName or ("Asset " .. tostring(n)),
+							assetType = { name = typeName or "Accessory" },
+							propName = propName or typeName or "Accessory",
+						})
+					end
+				end
+
+				if inspected_desc then
+					pcall(function()
+						for _, acc in ipairs(inspected_desc:GetAccessories(true)) do
+							local rbmN = ENUM_TO_RBM_NAME[acc.AccessoryType] or "Accessory"
+							push_card_item(acc.AssetId, nil, rbmN, acc.AccessoryType and acc.AccessoryType.Name)
+						end
+					end)
+					if inspected_desc.Shirt and inspected_desc.Shirt > 0 then push_card_item(inspected_desc.Shirt, "Shirt", "Shirt", "Shirt") end
+					if inspected_desc.Pants and inspected_desc.Pants > 0 then push_card_item(inspected_desc.Pants, "Pants", "Pants", "Pants") end
+					if inspected_desc.GraphicTShirt and inspected_desc.GraphicTShirt > 0 then push_card_item(inspected_desc.GraphicTShirt, "T-Shirt", "TShirt", "GraphicTShirt") end
+					if inspected_desc.Face and inspected_desc.Face > 0 then push_card_item(inspected_desc.Face, "Face", "Face", "Face") end
+					if inspected_desc.Head and inspected_desc.Head > 0 then push_card_item(inspected_desc.Head, "Head", "Head", "Head") end
+					if inspected_desc.Torso and inspected_desc.Torso > 0 then push_card_item(inspected_desc.Torso, "Torso", "Torso", "Torso") end
+					if inspected_desc.RightLeg and inspected_desc.RightLeg > 0 then push_card_item(inspected_desc.RightLeg, "Right Leg", "RightLeg", "RightLeg") end
+					if inspected_desc.LeftLeg and inspected_desc.LeftLeg > 0 then push_card_item(inspected_desc.LeftLeg, "Left Leg", "LeftLeg", "LeftLeg") end
+					if inspected_desc.RightArm and inspected_desc.RightArm > 0 then push_card_item(inspected_desc.RightArm, "Right Arm", "RightArm", "RightArm") end
+					if inspected_desc.LeftArm and inspected_desc.LeftArm > 0 then push_card_item(inspected_desc.LeftArm, "Left Arm", "LeftArm", "LeftArm") end
+				end
+
+				if inspected_player and inspected_player.Character then
+					for _, item in ipairs(inspected_player.Character:GetChildren()) do
+						if item:IsA("Accessory") then
+							local aid = tonumber(item:GetAttribute("AssetId") or item:GetAttribute("NVL_Wardrobe_ID"))
+							local handle = item:FindFirstChild("Handle")
+							if not aid and handle then
+								local sm = handle:FindFirstChildOfClass("SpecialMesh")
+								if sm and sm.MeshId ~= "" then aid = tonumber(sm.MeshId:match("%d+"))
+								elseif handle:IsA("MeshPart") and handle.MeshId ~= "" then aid = tonumber(handle.MeshId:match("%d+")) end
+							end
+							if aid then
+								push_card_item(aid, clean_item_name(item.Name), "Accessory", "HatAccessory")
+							end
+						elseif item:IsA("Shirt") and item.ShirtTemplate ~= "" then
+							local sid = tonumber(item.ShirtTemplate:match("%d+"))
+							if sid then push_card_item(sid, "Shirt", "Shirt", "Shirt") end
+						elseif item:IsA("Pants") and item.PantsTemplate ~= "" then
+							local pid = tonumber(item.PantsTemplate:match("%d+"))
+							if pid then push_card_item(pid, "Pants", "Pants", "Pants") end
+						end
+					end
+				end
+			end
+
+			local totalPrice = 0
+			vo_total_price_label.Text = "0"
+
+			for i, asset in ipairs(assets) do
+				local card = library:create("TextButton", {
+					Parent = vo_asset_scroll,
+					Name = "AssetCard_" .. tostring(asset.id),
+					Text = "",
+					BackgroundColor3 = Color3.fromRGB(38, 41, 50),
+					BorderSizePixel = 0,
+					AutoButtonColor = false,
+					ZIndex = 416,
+				})
+				library:create("UICorner", { Parent = card, CornerRadius = UDim.new(0, 10) })
+				local card_stroke = library:create("UIStroke", {
+					Parent = card,
+					Color = Color3.fromRGB(56, 60, 75),
+					Thickness = 1,
+					Transparency = 0.5,
+				})
+
+				-- Star (favorite) icon at top left
+				library:create("TextLabel", {
+					Parent = card,
+					Size = UDim2.new(0, 18, 0, 18),
+					Position = UDim2.new(0, 6, 0, 4),
+					BackgroundTransparency = 1,
+					Text = "☆",
+					TextColor3 = Color3.fromRGB(160, 165, 180),
+					Font = Enum.Font.GothamBold,
+					TextSize = 13,
+					ZIndex = 417,
+				})
+
+				-- Asset Thumbnail
+				library:create("ImageLabel", {
+					Parent = card,
+					Size = UDim2.new(1, -20, 0, 85),
+					Position = UDim2.new(0, 10, 0, 16),
+					BackgroundTransparency = 1,
+					ScaleType = Enum.ScaleType.Fit,
+					Image = "rbxthumb://type=Asset&id=" .. tostring(asset.id) .. "&w=150&h=150",
+					ZIndex = 417,
+				})
+
+				-- Item Name (2 lines, clean Gotham font)
+				local name_label = library:create("TextLabel", {
+					Parent = card,
+					Size = UDim2.new(1, -12, 0, 26),
+					Position = UDim2.new(0, 6, 0, 104),
+					BackgroundTransparency = 1,
+					Text = asset.name or ("Asset " .. tostring(asset.id)),
+					TextColor3 = Color3.fromRGB(240, 245, 255),
+					Font = Enum.Font.GothamMedium,
+					TextSize = 10,
+					TextWrapped = true,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextYAlignment = Enum.TextYAlignment.Top,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					ZIndex = 417,
+				})
+
+				-- Authentic Robux Icon + Price
+				library:create("ImageLabel", {
+					Parent = card,
+					Size = UDim2.new(0, 11, 0, 11),
+					Position = UDim2.new(0, 6, 1, -16),
+					BackgroundTransparency = 1,
+					Image = "rbxasset://textures/ui/common/robux_small.png",
+					ImageColor3 = Color3.fromRGB(180, 185, 200),
+					ZIndex = 418,
+				})
+
+				local price_label = library:create("TextLabel", {
+					Parent = card,
+					Size = UDim2.new(0.6, -14, 0, 16),
+					Position = UDim2.new(0, 20, 1, -18),
+					BackgroundTransparency = 1,
+					Text = "...",
+					TextColor3 = Color3.fromRGB(180, 185, 200),
+					Font = Enum.Font.GothamBold,
+					TextSize = 11,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 417,
+				})
+
+				-- Fetch authentic name & price from Roblox Marketplace
+				task.spawn(function()
+					local p = 0
+					local ok, info = pcall(function()
+						return MarketplaceService:GetProductInfo(asset.id, Enum.InfoType.Asset)
+					end)
+					if ok and info then
+						if info.Name and info.Name ~= "" then
+							name_label.Text = info.Name
+							asset.name = info.Name
+						end
+						p = info.PriceInRobux or 0
+					end
+					price_label.Text = tostring(p)
+					totalPrice = totalPrice + p
+					vo_total_price_label.Text = tostring(totalPrice)
+				end)
+
+				-- Green Checkmark badge at bottom right
+				local check_badge = library:create("Frame", {
+					Parent = card,
+					Size = UDim2.new(0, 14, 0, 14),
+					Position = UDim2.new(1, -18, 1, -18),
+					BackgroundColor3 = Color3.fromRGB(40, 190, 85),
+					BorderSizePixel = 0,
+					ZIndex = 417,
+				})
+				library:create("UICorner", { Parent = check_badge, CornerRadius = UDim.new(1, 0) })
+				library:create("TextLabel", {
+					Parent = check_badge,
+					Size = UDim2.new(1, 0, 1, 0),
+					BackgroundTransparency = 1,
+					Text = "✓",
+					TextColor3 = Color3.fromRGB(255, 255, 255),
+					Font = Enum.Font.GothamBold,
+					TextSize = 10,
+					ZIndex = 418,
+				})
+
+				-- HOVER ASSET PREVIEW: Previews on the MAIN CHARACTER (LocalPlayer) wearing the asset!
+				card.MouseEnter:Connect(function()
+					card_stroke.Color = Color3.fromRGB(100, 210, 255)
+					card_stroke.Transparency = 0
+					card.BackgroundColor3 = Color3.fromRGB(48, 52, 64)
+
+					-- Hide target player dummy ("nhân vật gốc")
+					if vo_target_model then
+						vo_target_model.Parent = nil
+					end
+
+					-- Destroy any previous preview dummy
+					if vo_active_preview_model then
+						vo_active_preview_model:Destroy()
+						vo_active_preview_model = nil
+					end
+
+					-- Clone fresh MAIN CHARACTER ("nhân vật chính") for Try-On Preview
+					if vo_local_template then
+						vo_active_preview_model = vo_local_template:Clone()
+						vo_active_preview_model.Parent = vo_vp_world
+
+						local rbmType = (asset.assetType and asset.assetType.name) or ""
+						local t = string.lower(rbmType)
+						local assetName = string.lower(asset.name or "")
+						local applied = false
+
+						-- 1. Check if asset exists on inspected target player to clone directly
+						if inspected_player and inspected_player.Character then
+							for _, item in ipairs(inspected_player.Character:GetChildren()) do
+								if item:IsA("Accessory") then
+									local aid = tonumber(item:GetAttribute("AssetId") or item:GetAttribute("NVL_Wardrobe_ID"))
+									local handle = item:FindFirstChild("Handle")
+									if not aid and handle then
+										local sm = handle:FindFirstChildOfClass("SpecialMesh")
+										if sm and sm.MeshId ~= "" then aid = tonumber(sm.MeshId:match("%d+"))
+										elseif handle:IsA("MeshPart") and handle.MeshId ~= "" then aid = tonumber(handle.MeshId:match("%d+")) end
+									end
+									if aid == asset.id or string.lower(item.Name) == assetName then
+										-- Hide conflicting hair or hat on main character clone
+										if t:find("hair") then
+											for _, ch in ipairs(vo_active_preview_model:GetChildren()) do
+												if ch:IsA("Accessory") and (ch.Name:lower():find("hair") or (ch:FindFirstChild("Handle") and ch.Handle:FindFirstChild("HairAttachment"))) then
+													ch:Destroy()
+												end
+											end
+										elseif t:find("hat") then
+											for _, ch in ipairs(vo_active_preview_model:GetChildren()) do
+												if ch:IsA("Accessory") and (ch.Name:lower():find("hat") or (ch:FindFirstChild("Handle") and ch.Handle:FindFirstChild("HatAttachment"))) then
+													ch:Destroy()
+												end
+											end
+										end
+
+										local cloned_acc = item:Clone()
+										cloned_acc.Parent = vo_active_preview_model
+										local cl_handle = cloned_acc:FindFirstChild("Handle")
+										if cl_handle then
+											cl_handle.Anchored = false
+											local att = cl_handle:FindFirstChildOfClass("Attachment")
+											local limb = nil
+											if att then
+												local limbAtt = vo_active_preview_model:FindFirstChild(att.Name, true)
+												if limbAtt and limbAtt:IsA("Attachment") then limb = limbAtt.Parent end
+											end
+											if not limb then
+												if t:find("hat") or t:find("hair") or t:find("face") or t:find("head") then
+													limb = vo_active_preview_model:FindFirstChild("Head")
+												else
+													limb = vo_active_preview_model:FindFirstChild("UpperTorso") or vo_active_preview_model:FindFirstChild("Torso")
+												end
+											end
+											if limb then
+												local w = Instance.new("Weld")
+												w.Name = "NVL_PreviewWeld"
+												w.Part0 = cl_handle
+												w.Part1 = limb
+												w.C0 = att and att.CFrame or CFrame.identity
+												local limbAtt = att and limb:FindFirstChild(att.Name)
+												w.C1 = limbAtt and limbAtt.CFrame or CFrame.identity
+												w.Parent = cl_handle
+											end
+										end
+										applied = true
+										break
+									end
+								elseif item:IsA("Shirt") and (t:find("shirt") or assetName:find("shirt")) then
+									local s = vo_active_preview_model:FindFirstChildOfClass("Shirt") or Instance.new("Shirt", vo_active_preview_model)
+									s.ShirtTemplate = item.ShirtTemplate
+									applied = true
+								elseif item:IsA("Pants") and (t:find("pants") or assetName:find("pants")) then
+									local p = vo_active_preview_model:FindFirstChildOfClass("Pants") or Instance.new("Pants", vo_active_preview_model)
+									p.PantsTemplate = item.PantsTemplate
+									applied = true
+								end
+							end
+						end
+
+						-- 2. Fallback: load asset directly via GetObjects if not present on target character
+						if not applied and asset.id and asset.id > 0 then
+							task.spawn(function()
+								local ok, objs = pcall(game.GetObjects, game, "rbxassetid://" .. tostring(asset.id))
+								if ok and objs and #objs > 0 and vo_active_preview_model and vo_active_preview_model.Parent then
+									for _, obj in ipairs(objs) do
+										if obj:IsA("Accessory") then
+											obj.Parent = vo_active_preview_model
+											local cl_handle = obj:FindFirstChild("Handle")
+											if cl_handle then
+												cl_handle.Anchored = false
+												local att = cl_handle:FindFirstChildOfClass("Attachment")
+												local limb = nil
+												if att then
+													local limbAtt = vo_active_preview_model:FindFirstChild(att.Name, true)
+													if limbAtt and limbAtt:IsA("Attachment") then limb = limbAtt.Parent end
+												end
+												if not limb then
+													limb = (t:find("hat") or t:find("hair") or t:find("face") or t:find("head")) and vo_active_preview_model:FindFirstChild("Head")
+														or (vo_active_preview_model:FindFirstChild("UpperTorso") or vo_active_preview_model:FindFirstChild("Torso"))
+												end
+												if limb then
+													local w = Instance.new("Weld")
+													w.Name = "NVL_PreviewWeld"
+													w.Part0 = cl_handle
+													w.Part1 = limb
+													w.C0 = att and att.CFrame or CFrame.identity
+													local limbAtt = att and limb:FindFirstChild(att.Name)
+													w.C1 = limbAtt and limbAtt.CFrame or CFrame.identity
+													w.Parent = cl_handle
+												end
+											end
+										elseif obj:IsA("Shirt") then
+											local s = vo_active_preview_model:FindFirstChildOfClass("Shirt") or Instance.new("Shirt", vo_active_preview_model)
+											s.ShirtTemplate = obj.ShirtTemplate
+										elseif obj:IsA("Pants") then
+											local p = vo_active_preview_model:FindFirstChildOfClass("Pants") or Instance.new("Pants", vo_active_preview_model)
+											p.PantsTemplate = obj.PantsTemplate
+										end
+									end
+								end
+							end)
+						end
+
+						-- 3. Direct focus camera onto MAIN CHARACTER wearing the asset
+						local camCF = get_cam_cframe_for_asset(vo_active_preview_model, asset.propName, rbmType)
+						if camCF then
+							vo_vp_cam.CFrame = camCF
+						else
+							local target_center, target_dist, target_yaw = get_asset_focus_cam_params(asset)
+							update_vo_vp_cam(target_center, target_dist, target_yaw)
+						end
+					end
+				end)
+
+				card.MouseLeave:Connect(function()
+					card_stroke.Color = Color3.fromRGB(56, 60, 75)
+					card_stroke.Transparency = 0.5
+					card.BackgroundColor3 = Color3.fromRGB(38, 41, 50)
+
+					-- Destroy preview of main character
+					if vo_active_preview_model then
+						vo_active_preview_model:Destroy()
+						vo_active_preview_model = nil
+					end
+
+					-- Restore target player dummy ("nhân vật gốc")
+					if vo_target_model then
+						vo_target_model.Parent = vo_vp_world
+					end
+
+					-- Reset camera to standard orbit view
+					update_vo_vp_cam(vo_cam_center, vo_cam_dist, vo_cam_yaw)
+				end)
+
+				card.MouseButton1Click:Connect(function()
+					if setclipboard then
+						pcall(setclipboard, tostring(asset.id))
+						if library and library.notification then
+							library:notification({ text = "📋 Copied ID: " .. tostring(asset.id) .. " (" .. (asset.name or "") .. ")", time = 2 })
+						end
+					end
+				end)
+			end
+
+			local rows = math.ceil(math.max(#assets, 1) / 2)
+			vo_asset_scroll.CanvasSize = UDim2.new(0, 0, 0, rows * 163 + 10)
+		end
+
+		open_view_outfit_window = function(plr)
+			if not plr or not plr.Character then return end
+
+			getgenv()._nvl_inspector_open = true
+			if player_menu_panel then player_menu_panel.Visible = false end
+
+			vo_cam_yaw = 0
+			vo_cam_pitch = 0
+			vo_cam_dist = 5.6
+			update_vo_vp_cam()
+
+			vo_title_label.Text = string.format("@%s's Outfit", plr.Name)
+			view_outfit_panel.Visible = true
+
+			task.spawn(function()
+				if not plr or not plr.Character then return end
+				local desc, rbmData, inspectList, allCsv, nameToId = extract_character_outfit(plr.Character, plr)
+				inspected_desc = desc
+				inspected_rbm_data = rbmData
+				inspected_inspect_list = inspectList
+				inspected_all_ids_csv = allCsv
+				last_extracted_desc = desc
+				last_extracted_rbm = rbmData
+				last_extracted_list = inspectList
+				last_extracted_csv = allCsv
+				populate_view_outfit_grid(rbmData)
+				refresh_inspect_dropdown(inspectList, nameToId)
+			end)
+
+			task.spawn(function()
+				cleanup_vo_models()
+				for _, c in ipairs(vo_vp_world:GetChildren()) do c:Destroy() end
+
+				-- 1. Create Target Player Model (Nhân vật gốc - target outfit)
+				local char = plr.Character
+				if char then
+					local oldArch = char.Archivable
+					char.Archivable = true
+					local clone = char:Clone()
+					char.Archivable = oldArch
+
+					if clone then
+						for _, item in ipairs(clone:GetDescendants()) do
+							if item:IsA("LocalScript") or item:IsA("Script") or item:IsA("Sound") or item:IsA("BillboardGui") then
+								item:Destroy()
+							elseif item:IsA("BasePart") then
+								item.Anchored = true
+								item.CanCollide = false
+							end
+						end
+						vo_target_model = clone
+						vo_target_model.Parent = vo_vp_world
+						local hrp = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("Torso") or clone:FindFirstChild("UpperTorso")
+						if hrp then
+							hrp.CFrame = CFrame.new(0, 0, 0)
+						end
+						update_vo_vp_cam()
+					end
+				end
+
+				-- 2. Create LocalPlayer Template (Nhân vật chính - user avatar for Try-On Preview)
+				local lchar = LocalPlayer.Character
+				if lchar then
+					local oldArch = lchar.Archivable
+					lchar.Archivable = true
+					local lclone = lchar:Clone()
+					lchar.Archivable = oldArch
+
+					if lclone then
+						for _, item in ipairs(lclone:GetDescendants()) do
+							if item:IsA("LocalScript") or item:IsA("Script") or item:IsA("Sound") or item:IsA("BillboardGui") then
+								item:Destroy()
+							elseif item:IsA("BasePart") then
+								item.Anchored = true
+								item.CanCollide = false
+							end
+						end
+						local lhrp = lclone:FindFirstChild("HumanoidRootPart") or lclone:FindFirstChild("Torso") or lclone:FindFirstChild("UpperTorso")
+						if lhrp then
+							lhrp.CFrame = CFrame.new(0, 0, 0)
+						end
+						vo_local_template = lclone
+						vo_local_template.Parent = nil
+					end
+				end
+			end)
+		end
+
+		-- =====================================================================
+		-- MAIN ENTRY POINT: When clicking on any player in the game
+		-- =====================================================================
+		OpenPlayerInspector = function(plr)
+			if not plr or not plr.Character then return end
+			inspected_player = plr
+			pm_preview_yaw = 0
+
+			getgenv()._nvl_inspector_open = true
+			if view_outfit_panel then view_outfit_panel.Visible = false end
+
+			pm_avatar_icon.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(plr.UserId) .. "&w=48&h=48"
+			pm_username_label.Text = string.format("%s (@%s)", plr.DisplayName or plr.Name, plr.Name)
+			pm_heart_count.Text = tostring(math.clamp((plr.UserId % 900) + 120, 100, 999))
+			if hide_btn then hide_btn.Text = "Hide User" end
+
+			-- Background pre-fetch outfit for Ingame Copier and View Outfit
+			task.spawn(function()
+				local desc, rbmData, inspectList, allCsv, nameToId = extract_character_outfit(plr.Character, plr)
+				inspected_desc = desc
+				inspected_rbm_data = rbmData
+				inspected_inspect_list = inspectList
+				inspected_all_ids_csv = allCsv
+				last_extracted_desc = desc
+				last_extracted_rbm = rbmData
+				last_extracted_list = inspectList
+				last_extracted_csv = allCsv
+				refresh_inspect_dropdown(inspectList, nameToId)
+			end)
+
+			-- Clone character into Player Menu 3D Viewport
+			task.spawn(function()
+				for _, c in ipairs(pm_vp_world:GetChildren()) do c:Destroy() end
+				local char = plr.Character
+				if not char then return end
+
+				local oldArch = char.Archivable
+				char.Archivable = true
+				local clone = char:Clone()
+				char.Archivable = oldArch
+
+				if clone then
+					for _, item in ipairs(clone:GetDescendants()) do
+						if item:IsA("LocalScript") or item:IsA("Script") or item:IsA("Sound") or item:IsA("BillboardGui") then
+							item:Destroy()
+						end
+					end
+
+					clone.Parent = pm_vp_world
+					local hrp = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("Torso") or clone:FindFirstChild("UpperTorso")
+					if hrp then
+						hrp.CFrame = CFrame.new(0, 0, 0)
+						pm_vp_cam.CFrame = CFrame.new(Vector3.new(0, 0.4, 5.2), Vector3.new(0, 0, 0))
+					end
+				end
+			end)
+
+			player_menu_panel.Visible = true
+		end
+
+		IngameCopierCtx.open_inspector = OpenPlayerInspector
+		IngameCopierCtx.open_view_outfit = open_view_outfit_window
+		IngameCopierCtx.close_inspector = close_all_inspector_panels
+		IngameCopierCtx.extract_character_outfit = extract_character_outfit
+
+		getgenv().NVL_IngameCopierCtx = IngameCopierCtx
+		getgenv().NVL_OpenInspector = OpenPlayerInspector
+		getgenv().NVL_OpenViewOutfit = open_view_outfit_window
+		getgenv().NVL_CloseInspector = close_all_inspector_panels
+		getgenv().NVL_WearOutfitFromChar = wear_outfit_from_character
+		getgenv().NVL_DoKorblox = do_korblox
+		getgenv().NVL_SetCustomCharState = set_custom_character_state
+		getgenv().NVL_SyncAllToggles = sync_all_toggles
+		getgenv().NVL_ModelTypeDropdown = model_type_dd
+		getgenv().NVL_KorbloxToggle = korblox_toggle
+		getgenv().NVL_EnableAnimToggle = enable_anim_toggle
+		getgenv().NVL_PresetDropdown = copier_preset_dd
+
+		-- Click detection on other players: works reliably across ALL Places (handles sub-Models, invisible barriers, equipped tools, and never gets stuck)
+		local function resolve_player_from_instance(inst)
+			local cur = inst
+			while cur and cur ~= workspace and cur ~= game do
+				if cur:IsA("Model") then
+					local p = Players:GetPlayerFromCharacter(cur)
+					if p and p ~= LocalPlayer then
+						return p
+					end
+				end
+				cur = cur.Parent
+			end
+			return nil
+		end
+
+		local function is_point_inside_frame(frame, pt)
+			if not frame or not frame.Visible then return false end
+			local pPos = frame.AbsolutePosition
+			local pSize = frame.AbsoluteSize
+			return pt.X >= pPos.X and pt.X <= pPos.X + pSize.X and pt.Y >= pPos.Y and pt.Y <= pPos.Y + pSize.Y
+		end
+
+		UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				if not ClickInspectEnabled and not flags["target_inspector_click_enabled"] then return end
+				-- Clear any stale drag flags on fresh MouseButton1 press
+				is_pm_dragging = false
+				is_vo_dragging = false
+				is_pm_vp_dragging = false
+				is_vo_vp_dragging = false
+
+				local mousePos = UserInputService:GetMouseLocation()
+				local guiInset = GuiService:GetGuiInset().Y
+				local screenPt = Vector2.new(mousePos.X, mousePos.Y - guiInset)
+
+				if is_point_inside_frame(player_menu_panel, screenPt) then return end
+				if is_point_inside_frame(view_outfit_panel, screenPt) then return end
+				if is_point_inside_frame(LegendPopup, screenPt) then return end
+
+				-- Ignore clicks on visible MemoryUI or interactive PlayerGui elements, but allow clicks when a Tool marks gameProcessed=true
+				if gameProcessed then
+					local pgui = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+					local blockedByGui = false
+					if pgui then
+						local okGui, hits = pcall(function() return pgui:GetGuiObjectsAtPosition(screenPt.X, screenPt.Y) end)
+						if okGui and type(hits) == "table" then
+							for _, g in ipairs(hits) do
+								if g:IsA("GuiButton") or g:IsA("TextBox") or g.Active then
+									blockedByGui = true
+									break
+								end
+							end
+						end
+					end
+					if blockedByGui or not (LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")) then
+						return
+					end
+				end
+
+				local hitPlr = nil
+				local mouseTarget = LocalPlayer and LocalPlayer:GetMouse() and LocalPlayer:GetMouse().Target
+				if mouseTarget then
+					hitPlr = resolve_player_from_instance(mouseTarget)
+				end
+
+				if not hitPlr then
+					local cam = workspace.CurrentCamera
+					if cam then
+						local unitRay = cam:ViewportPointToRay(mousePos.X, mousePos.Y)
+						local exclude = {}
+						if LocalPlayer and LocalPlayer.Character then
+							table.insert(exclude, LocalPlayer.Character)
+						end
+						local params = RaycastParams.new()
+						params.FilterType = Enum.RaycastFilterType.Exclude
+						for _ = 1, 6 do
+							params.FilterDescendantsInstances = exclude
+							local res = workspace:Raycast(unitRay.Origin, unitRay.Direction * 1000, params)
+							if not res or not res.Instance then break end
+							local p = resolve_player_from_instance(res.Instance)
+							if p then
+								hitPlr = p
+								break
+							end
+							-- Pass through invisible non-collidable barriers / hitboxes
+							if res.Instance:IsA("BasePart") and (res.Instance.Transparency >= 0.95 or not res.Instance.CanCollide) then
+								table.insert(exclude, res.Instance)
+							else
+								break
+							end
+						end
+					end
+				end
+
+				if hitPlr then
+					OpenPlayerInspector(hitPlr)
+				end
+			end
+		end)
+	end)()
+
+	-- ====================================================================
+	-- PART 4: FULL-WIDTH HORIZONTAL CUSTOM CHARACTER WINDOW
+	--         (Sits directly below Self Aura Size, 100% Width, 2 Columns!)
+	-- ====================================================================
+	local HorizontalZone = Instance.new("Frame")
+	HorizontalZone.Name = "Card_CustomCharacter_Horizontal"
+	HorizontalZone.Parent = PlayersTab.Canvas
+	HorizontalZone.Position = UDim2.new(0, 12, 0, 260)
+	HorizontalZone.Size = UDim2.new(1, -24, 0, 0)
+	HorizontalZone.AutomaticSize = Enum.AutomaticSize.Y
+	HorizontalZone.BackgroundColor3 = Color3.fromRGB(11, 11, 13)
+	HorizontalZone.BorderSizePixel = 0
+	HorizontalZone.Visible = (PlayersTab.CurrentSubTab == "Self")
+	HorizontalZone.ZIndex = 2
+	Instance.new("UICorner", HorizontalZone).CornerRadius = UDim.new(0, 6)
+	local hzStroke = Instance.new("UIStroke", HorizontalZone)
+	hzStroke.Color = Color3.fromRGB(22, 22, 25)
+	hzStroke.Thickness = 1
+
+	-- Bottom spacer in LeftCol so TabCanvas AutomaticCanvasSize.Y always accounts for HorizontalZone height!
+	local LeftColBottomSpacer = Instance.new("Frame")
+	LeftColBottomSpacer.Name = "HorizontalZoneSpacer"
+	LeftColBottomSpacer.Parent = PlayersTab.LeftCol
+	LeftColBottomSpacer.BackgroundTransparency = 1
+	LeftColBottomSpacer.Size = UDim2.new(1, 0, 0, 520)
+	LeftColBottomSpacer.LayoutOrder = 999
+
+	-- Sync exact Y-position right below Self Effects (and lock CardEmote height to match Self Effects so ZERO overlap!)
+	local function SyncSelfZoneGeometry()
+		local selfH = CardSelfEffects.Instance.AbsoluteSize.Y
+		if selfH < 180 then selfH = 236 end
+		if CardEmote and CardEmote.Instance then
+			CardEmote.Instance.Size = UDim2.new(1, 0, 0, selfH)
+		end
+		HorizontalZone.Position = UDim2.new(0, 12, 0, 12 + selfH + 12)
+		LeftColBottomSpacer.Size = UDim2.new(1, 0, 0, HorizontalZone.AbsoluteSize.Y + 24)
+		LeftColBottomSpacer.Visible = HorizontalZone.Visible
+	end
+	NVL_Connect(CardSelfEffects.Instance:GetPropertyChangedSignal("AbsoluteSize"), SyncSelfZoneGeometry)
+	NVL_Connect(HorizontalZone:GetPropertyChangedSignal("AbsoluteSize"), SyncSelfZoneGeometry)
+	NVL_Connect(HorizontalZone:GetPropertyChangedSignal("Visible"), function()
+		SyncSelfZoneGeometry()
+		if HorizontalZone.Visible then
+			local selfH = CardSelfEffects.Instance.AbsoluteSize.Y
+			if selfH < 180 then selfH = 236 end
+			HorizontalZone.Position = UDim2.new(0, 12, 0, 12 + selfH + 22)
+			NVL_Tween(HorizontalZone, 0.22, { Position = UDim2.new(0, 12, 0, 12 + selfH + 12) })
+		end
 	end)
-end
+	task.defer(SyncSelfZoneGeometry)
+
+	-- Top Header Bar of Horizontal Custom Character Window (With Palette, Note, Fav, Reusable Tick ✓ & Red X ✕)
+	local HzHeader = Instance.new("Frame", HorizontalZone)
+	HzHeader.Name = "Header"
+	HzHeader.Size = UDim2.new(1, 0, 0, 36)
+	HzHeader.BackgroundTransparency = 1
+	HzHeader.ZIndex = 4
+
+	if MemoryAssets.Icons.users and MemoryAssets.Icons.users ~= "" then
+		local hIco = Instance.new("ImageLabel", HzHeader)
+		hIco.Size = UDim2.new(0, 14, 0, 14)
+		hIco.Position = UDim2.new(0, 12, 0.5, -7)
+		hIco.BackgroundTransparency = 1
+		hIco.Image = MemoryAssets.Icons.users
+		hIco.ImageColor3 = Color3.fromRGB(186, 145, 252)
+		hIco.ZIndex = 5
+	end
+
+	local HzTitle = Instance.new("TextLabel", HzHeader)
+	HzTitle.Size = UDim2.new(1, -305, 1, 0)
+	HzTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	HzTitle.Position = UDim2.new(0, (MemoryAssets.Icons.users and MemoryAssets.Icons.users ~= "") and 34 or 12, 0, 0)
+	HzTitle.BackgroundTransparency = 1
+	HzTitle.Font = Enum.Font.GothamBold
+	HzTitle.Text = "Custom character  —  Full Avatar, Copier & Wardrobe"
+	HzTitle.TextColor3 = Color3.fromRGB(235, 236, 242)
+	HzTitle.TextSize = 12
+	HzTitle.TextXAlignment = Enum.TextXAlignment.Left
+	HzTitle.ZIndex = 5
+
+	local HzDivider = Instance.new("Frame", HorizontalZone)
+	HzDivider.Size = UDim2.new(1, 0, 0, 1)
+	HzDivider.Position = UDim2.new(0, 0, 0, 36)
+	HzDivider.BackgroundColor3 = Color3.fromRGB(17, 17, 20)
+	HzDivider.BorderSizePixel = 0
+	HzDivider.ZIndex = 4
+
+	-- Note Drawer (Collapsible right below header when Note button is clicked)
+	local NoteDrawer = Instance.new("Frame", HorizontalZone)
+	NoteDrawer.Name = "NoteDrawer"
+	NoteDrawer.Position = UDim2.new(0, 12, 0, 42)
+	NoteDrawer.Size = UDim2.new(1, -24, 0, 32)
+	NoteDrawer.BackgroundColor3 = Color3.fromRGB(12, 12, 13)
+	NoteDrawer.BorderSizePixel = 0
+	NoteDrawer.Visible = false
+	NoteDrawer.ZIndex = 5
+	Instance.new("UICorner", NoteDrawer).CornerRadius = UDim.new(0, 6)
+	Instance.new("UIStroke", NoteDrawer).Color = Color3.fromRGB(22, 22, 25)
+
+	local NoteInputBox = Instance.new("TextBox", NoteDrawer)
+	NoteInputBox.Size = UDim2.new(1, -110, 1, 0)
+	NoteInputBox.Position = UDim2.new(0, 10, 0, 0)
+	NoteInputBox.BackgroundTransparency = 1
+	NoteInputBox.Font = Enum.Font.GothamMedium
+	NoteInputBox.PlaceholderText = "Enter note / tag for current preset ID (e.g. Rich, Y2K, Main)..."
+	NoteInputBox.PlaceholderColor3 = Color3.fromRGB(85, 90, 105)
+	NoteInputBox.Text = ""
+	NoteInputBox.TextColor3 = Color3.fromRGB(215, 218, 230)
+	NoteInputBox.TextSize = 11
+	NoteInputBox.TextXAlignment = Enum.TextXAlignment.Left
+	NoteInputBox.ClearTextOnFocus = false
+	NoteInputBox.ZIndex = 6
+
+	-- 2-Column Body inside HorizontalZone
+	local HzBody = Instance.new("Frame", HorizontalZone)
+	HzBody.Name = "BodyColumns"
+	HzBody.Position = UDim2.new(0, 0, 0, 38)
+	HzBody.Size = UDim2.new(1, 0, 0, 0)
+	HzBody.AutomaticSize = Enum.AutomaticSize.Y
+	HzBody.BackgroundTransparency = 1
+	HzBody.ZIndex = 3
+	local hzBodyPad = Instance.new("UIPadding", HzBody)
+	hzBodyPad.PaddingBottom = UDim.new(0, 8)
+
+	local CenterVLine = Instance.new("Frame", HzBody)
+	CenterVLine.Size = UDim2.new(0, 1, 1, -12)
+	CenterVLine.Position = UDim2.new(0.5, 0, 0, 6)
+	CenterVLine.BackgroundColor3 = Color3.fromRGB(17, 17, 20)
+	CenterVLine.BorderSizePixel = 0
+	CenterVLine.ZIndex = 4
+
+	-- Create two genuine MemoryUI Cards and dock them seamlessly into LeftPane (50%) and RightPane (50%) of HorizontalZone!
+	local CardCCLeft = PlayersTab:CreateCard({
+		Title = "Custom Character",
+		Side = "left",
+		SubTab = "Self",
+	})
+	local CardCCRight = PlayersTab:CreateCard({
+		Title = "Wardrobe & Accessory Adder",
+		Side = "right",
+		SubTab = "Self",
+	})
+
+	-- Remove both sub-cards from Tab.Cards and register HorizontalZone as the single unified SubTab="Self" card!
+	for i = #PlayersTab.Cards, 1, -1 do
+		local c = PlayersTab.Cards[i]
+		if c == CardCCLeft or c == CardCCRight then
+			table.remove(PlayersTab.Cards, i)
+		end
+	end
+
+	local function StripCardChrome(cardObj, parentFrame, posUDim, sizeUDim, subHeadingText)
+		local cf = cardObj.Instance
+		cf.Parent = parentFrame
+		cf.Position = posUDim
+		cf.Size = sizeUDim
+		cf.Visible = true
+		cf.BackgroundTransparency = 1
+		for _, ch in ipairs(cf:GetChildren()) do
+			if ch:IsA("UIStroke") or ch:IsA("UICorner") or ch.Name == "Divider" then
+				ch:Destroy()
+			elseif ch.Name == "Header" then
+				ch.Size = UDim2.new(1, 0, 0, 26)
+				for _, hc in ipairs(ch:GetChildren()) do
+					if hc:IsA("TextLabel") then
+						hc.Position = UDim2.new(0, 12, 0, 2)
+						hc.Text = subHeadingText
+						hc.TextColor3 = Color3.fromRGB(186, 145, 252)
+						hc.TextSize = 11
+					elseif hc:IsA("ImageLabel") then
+						hc.Visible = false
+					end
+				end
+			elseif ch.Name == "Items" then
+				ch.Position = UDim2.new(0, 0, 0, 26)
+			end
+		end
+	end
+
+	StripCardChrome(CardCCLeft, HzBody, UDim2.new(0, 0, 0, 0), UDim2.new(0.5, -2, 0, 0), "CHARACTER & MODEL ENGINE")
+	StripCardChrome(CardCCRight, HzBody, UDim2.new(0.5, 2, 0, 0), UDim2.new(0.5, -2, 0, 0), "WARDROBE & ACCESSORY ADDER (547 ITEMS)")
+
+	-- Merge searchable items into HorizontalZone's unified Card entry
+	local UnifiedSearchItems = {}
+	table.insert(PlayersTab.Cards, {
+		Title = "Custom Character Wardrobe Avatar Korblox Copier",
+		Instance = HorizontalZone,
+		Items = UnifiedSearchItems,
+		SubTab = "Self",
+	})
+
+	-- Helper to build horizontal multi-button rows matching MemoryUI
+	local function CreateHorizontalBtnRow(parentItemsFrame, buttonsSpec)
+		local row = Instance.new("Frame", parentItemsFrame)
+		row.Size = UDim2.new(1, 0, 0, 34)
+		row.BackgroundTransparency = 1
+		row.ZIndex = 4
+		local count = #buttonsSpec
+		for idx, spec in ipairs(buttonsSpec) do
+			local wScale = 1 / count
+			local leftPad = (idx == 1) and 12 or 4
+			local rightPad = (idx == count) and 12 or 4
+			local btn = Instance.new("TextButton", row)
+			btn.Size = UDim2.new(wScale, -(leftPad + rightPad), 0, 26)
+			btn.Position = UDim2.new(wScale * (idx - 1), leftPad, 0.5, -13)
+			local isDanger = spec.Danger == true
+			local bg = isDanger and Color3.fromRGB(28, 14, 16) or (spec.Accent and Color3.fromRGB(32, 26, 52) or Color3.fromRGB(14, 14, 16))
+			local txtCol = isDanger and Color3.fromRGB(240, 80, 80) or (spec.Accent and Color3.fromRGB(185, 165, 255) or Color3.fromRGB(190, 192, 204))
+			btn.BackgroundColor3 = bg
+			btn.BorderSizePixel = 0
+			btn.Font = Enum.Font.GothamMedium
+			btn.Text = spec.Text
+			btn.TextColor3 = txtCol
+			btn.TextSize = 10.5
+			btn.AutoButtonColor = false
+			btn.ZIndex = 5
+			Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+			local st = Instance.new("UIStroke", btn)
+			st.Color = isDanger and Color3.fromRGB(90, 28, 35) or (spec.Accent and Color3.fromRGB(95, 75, 175) or Color3.fromRGB(20, 20, 23))
+			st.Thickness = 1
+			local hoverBg = isDanger and Color3.fromRGB(45, 18, 22) or (spec.Accent and Color3.fromRGB(45, 36, 68) or Color3.fromRGB(20, 22, 27))
+			local hoverSt = isDanger and Color3.fromRGB(160, 45, 55) or (spec.Accent and Color3.fromRGB(186, 145, 252) or Color3.fromRGB(45, 45, 55))
+			NVL_AttachBtnAnim(btn, st, bg, hoverBg, st.Color, hoverSt, Color3.fromRGB(59, 51, 76))
+			btn.MouseButton1Click:Connect(function() pcall(spec.Callback) end)
+		end
+		return row
+	end
+
+	-- ====================================================================
+	-- LEFT PANE: CUSTOM CHARACTER CONTROLLER & ALL 7 MODEL TYPES
+	-- ====================================================================
+	local SAVED_IDS_FILE = BASE_DIR .. "/nvl_saved_char_ids.json"
+	local DefaultBoyPresets = {
+			"151597600 [kiyetso]",
+			"314830316 [Flaxios]",
+			"8804753087 [denofthieves10]",
+			"817575794 [Z3YLV]",
+			"1848492169 [Kart3r_plays]",
+		}
+	local DefaultGirlPresets = {
+			"10442891740 [Kasumi_AFKs]",
+			"4047332951 [QuarifiedAE33]",
+			"10523593859 [miru552525]",
+			"5584502586 [zyhzsacaas]",
+			"11427346392 [Neko_Nhi247]",
+			"8758488607 [btvl1233]",
+			"3874600804 [Tookisaki_Kurumi2007]",
+			"7705518679 [bcscuanhuan]",
+			"8566974987 [lappham0]",
+			"9862782458 [kkrxhkknnn]",
+			"5192701081 [ziohakai]",
+			"1552270686 [NyaNeedsYou]",
+			"3400326891 [aurora_por1111]",
+			"9047575583 [renin0050]",
+			"10536288229 [Aiponn13]",
+			"11711734348 [rinnghy_0]",
+			"3281724087 [Esper0811]",
+			"1046787815 [uninspiired]",
+			"1477217827 [xIxAuroraxlx]",
+			"2595137653 [sviIed]",
+			"500490901 [RubySometimes]",
+			"1103886788 [vWHYme]",
+			"158550381 [kvllyx]",
+			"4589742129 [w_hanoi]",
+			"2928037181 [LunaaLunaw]",
+			"8665870301 [Lenadechana] - cute",
+			"4431628062 [junijo114012] - cute",
+			"4478567325 [Dextra88] - cute",
+			"10708887824 [mayuri67999] - cute shark",
+			"7892175083 [nothingtosay3322]",
+			"3174429680 [ucysjs] - angel",
+			"8421388416 [taatata28] - cute y2k",
+			"5672698430 [Afz_Alexsa01] - cute y2k",
+			"5859976862 [Lee_99451] - cute y2k",
+			"8083232680 [matcheliaa] - cute moew",
+			"6007308499 [lixczyy28] - cute y2k",
+			"3633336385 [nicholas_3386] - cute rikka",
+			"10639617194 [chicken_comel] - girl",
+			"10114750147 [shiseidangiu] - cute",
+			"8805226794 [Dumybro_o123] - shark",
+			"11313869523 [tnnalice] - cute rikka",
+			"9816663003 [bonnie36828] - black",
+			"1103193770 [TessyLunAry] - girl korblox",
+			"11313869523 [tnnalice] - girl korblox",
+			"5096622568 [isaacnetown] - cute",
+			"10915292293 [tuithichban3667] - cute y2k",
+			"8329080201 [SHY_FEAR] - cute",
+			"4421297933 [zmamljen2k] - cute",
+			"6204265848 [minasaking] - cuteeeeee",
+			"5172594808 [Neko_Mochik] - black y2k",
+			"5792973260 [jnhygssy2] - cute girl",
+			"1480086043 [Luciver55] - cute girl",
+			"5417684425 [Lottus26] - cute",
+			"5319818758 [hatsuya_Minna] - cute",
+			"8376724950 [iuiuiuiu_003] - Cute Pinky",
+			"7934901555 [papan1301] - Cute pinky",
+			"727286687 [maluonnn] - Cute",
+			"8867544730 [dasum_400] - Cute",
+			"9027827116 [SylviGigi] - Bunny",
+			"1685994291 [AngeliqueDanielle] - cute girl",
+			"1435705774 [dephexo57] - cute girl",
+			"5192701081 [ziohakai] - shark",
+		}
+	local RawSavedPresets = SafeReadJSON({ SAVED_IDS_FILE, "NVL_Private/custom_char_presets.json" }, nil)
+	local SavedCharLists = { boy = {}, girl = {} }
+	do
+		local seenB, seenG = {}, {}
+		local function pushUnique(tbl, seen, list)
+			if type(list) ~= "table" then return end
+			for _, v in ipairs(list) do
+				local s = tostring(v):gsub("[\r\n]+", ""):match("^%s*(.-)%s*$")
+				if s ~= "" and not seen[s] then seen[s] = true; table.insert(tbl, s) end
+			end
+		end
+		if RawSavedPresets then
+			pushUnique(SavedCharLists.boy, seenB, RawSavedPresets.boy or RawSavedPresets.id1)
+			pushUnique(SavedCharLists.girl, seenG, RawSavedPresets.girl or RawSavedPresets.id2)
+		end
+		pushUnique(SavedCharLists.boy, seenB, DefaultBoyPresets)
+		pushUnique(SavedCharLists.girl, seenG, DefaultGirlPresets)
+	end
+
+	local IDPlusPresets = SafeReadJSON({ BASE_DIR .. "/nvl_id_plus_presets.json", "NVL_Private/neverlose_id_plus_plus.json" }, {
+		["Default Korblox + Halo"] = "139607718,88910978618761",
+	})
+
+	local CustomCharState = {
+		Enabled = false,
+		ModelType = "None",
+		SelectedBoy = SavedCharLists.boy[1],
+		SelectedGirl = SavedCharLists.girl[1],
+		LastActiveGender = "boy",
+		CustomIdText = "",
+		CustomGenderTarget = "ID 1 (Boy)",
+		SelectedFile = CloudRbmFiles[1],
+		SelectedFilePlus = "None",
+		SelectedIdPlus = "Default Korblox + Halo",
+		IdPlusNameInput = "",
+		IdPlusCsvInput = "",
+		CopierLivePlayer = "You",
+		CopierSkinSource = "Client",
+		CopierClientDesc = nil,
+		CopierServerDesc = nil,
+		CopierClientItems = nil,
+		CopierClientMap = nil,
+		CopierServerItems = nil,
+		CopierServerMap = nil,
+		CopierSavedPreset = "None",
+		CopierPresetName = "",
+		CopierLastItems = { "[Empty]" },
+		CopierItemMap = {},
+		CopierLastDesc = nil,
+		CopierLastRbm = nil,
+	}
+
+	local CustomCharMainToggle = nil
+
+	local function ApplyCurrentModelTarget()
+		local mode = CustomCharState.ModelType
+		if mode == "None" then return end
+
+		if mode == "Available" then
+			local chosen = (CustomCharState.LastActiveGender == "girl") and CustomCharState.SelectedGirl or CustomCharState.SelectedBoy
+			if chosen and chosen ~= "" then
+				ApplyCustomCharacter(chosen)
+			end
+		elseif mode == "Custom id" then
+			if CustomCharState.CustomIdText ~= "" then
+				ApplyCustomCharacter(CustomCharState.CustomIdText)
+			else
+				MemoryUI:Notify({ Title = "Custom Character", Content = "Enter a Username or User ID first!", Duration = 2.5 })
+			end
+		elseif mode == "File" then
+			local desc = LoadRbmDataAndDesc(CustomCharState.SelectedFile)
+			if desc then
+				ApplyHumanoidDescriptionToLocal(desc, StripStar(CustomCharState.SelectedFile))
+			else
+				local fallbackId = StripStar(CustomCharState.SelectedFile):match("^(%d+)")
+				if fallbackId then ApplyCustomCharacter(fallbackId) end
+			end
+		elseif mode == "File ++" then
+			local desc = LoadRbmDataAndDesc(CustomCharState.SelectedFilePlus)
+			if desc then
+				ApplyHumanoidDescriptionToLocal(desc, StripStar(CustomCharState.SelectedFilePlus))
+			else
+				local fallbackId = StripStar(CustomCharState.SelectedFilePlus):match("^(%d+)")
+				if fallbackId then ApplyCustomCharacter(fallbackId) end
+			end
+		elseif mode == "ID ++" then
+			local entry = IDPlusPresets[StripStar(CustomCharState.SelectedIdPlus)] or CustomCharState.IdPlusCsvInput
+			if type(entry) == "table" then
+				local desc = Instance.new("HumanoidDescription")
+				pcall(function()
+					if entry.scales then
+						desc.HeightScale = tonumber(entry.scales.height) or 1
+						desc.WidthScale = tonumber(entry.scales.width) or 1
+						desc.DepthScale = tonumber(entry.scales.depth) or 1
+						desc.HeadScale = tonumber(entry.scales.head) or 1
+						desc.ProportionScale = tonumber(entry.scales.proportion) or 0
+						desc.BodyTypeScale = tonumber(entry.scales.bodyType) or 0
+					end
+					if entry.shirt and tonumber(entry.shirt) then desc.Shirt = tonumber(entry.shirt) end
+					if entry.pants and tonumber(entry.pants) then desc.Pants = tonumber(entry.pants) end
+					if entry.face and tonumber(entry.face) then desc.Face = tonumber(entry.face) end
+					if type(entry.accessories) == "table" then
+						local accTbl = {}
+						for _, ac in ipairs(entry.accessories) do
+							local aid = tonumber(type(ac) == "table" and ac.id or ac)
+							if aid and aid > 0 then
+								table.insert(accTbl, { AssetId = aid, AccessoryType = Enum.AccessoryType.Hat, Order = 0 })
+							end
+						end
+						if #accTbl > 0 and desc.SetAccessories then desc:SetAccessories(accTbl, true) end
+					end
+				end)
+				ApplyHumanoidDescriptionToLocal(desc, StripStar(CustomCharState.SelectedIdPlus))
+			elseif entry and entry ~= "" then
+				for idNum in tostring(entry):gmatch("%d+") do
+					if idNum == "139607718" or idNum == "139607671" then
+						SetKorbloxLeg(true)
+					elseif idNum == "134082579" or idNum == "134082578" then
+						SetHeadless(true)
+					else
+						ApplyCatalogItem(idNum)
+					end
+				end
+			end
+		elseif mode == "Ingame Copier" then
+			if CustomCharState.CopierSavedPreset and CustomCharState.CopierSavedPreset ~= "None" then
+				local desc = LoadRbmDataAndDesc(CustomCharState.CopierSavedPreset)
+				if desc then
+					ApplyHumanoidDescriptionToLocal(desc, StripStar(CustomCharState.CopierSavedPreset))
+					return
+				end
+			end
+			if CustomCharState.CopierLivePlayer ~= "" and CustomCharState.CopierLivePlayer ~= "No other players" then
+				CopyOutfitFromPlayer(CustomCharState.CopierLivePlayer)
+			elseif CustomCharState.CopierLastDesc then
+				ApplyHumanoidDescriptionToLocal(CustomCharState.CopierLastDesc, "Copier Outfit")
+			end
+		end
+	end
+
+	-- Header inline buttons: Crisp Lucide/MemoryUI PNG Icons + Clean Pill Buttons (Zero emojis, zero tofu boxes!)
+	do
+		local function MakeHeaderPillBtn(labelText, iconAsset, rightOffset, widthPx, bg, fg, strokeCol, cb)
+			local b = Instance.new("TextButton", HzHeader)
+			b.Size = UDim2.new(0, widthPx, 0, 22)
+			b.Position = UDim2.new(1, -rightOffset, 0.5, -11)
+			b.BackgroundColor3 = bg
+			b.BorderSizePixel = 0
+			b.Text = ""
+			b.AutoButtonColor = false
+			b.ZIndex = 6
+			Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+			local st = Instance.new("UIStroke", b)
+			st.Color = strokeCol
+			st.Thickness = 1
+
+			local hasIcon = (iconAsset and iconAsset ~= "")
+			if hasIcon then
+				local ico = Instance.new("ImageLabel", b)
+				ico.Size = UDim2.new(0, 12, 0, 12)
+				ico.Position = (labelText ~= "") and UDim2.new(0, 6, 0.5, -6) or UDim2.new(0.5, -6, 0.5, -6)
+				ico.BackgroundTransparency = 1
+				ico.Image = iconAsset
+				ico.ImageColor3 = fg
+				ico.ScaleType = Enum.ScaleType.Fit
+				ico.ZIndex = 7
+			end
+			if labelText ~= "" then
+				local lbl = Instance.new("TextLabel", b)
+				lbl.Size = UDim2.new(1, hasIcon and -20 or -8, 1, 0)
+				lbl.Position = UDim2.new(0, hasIcon and 18 or 4, 0, 0)
+				lbl.BackgroundTransparency = 1
+				lbl.Font = Enum.Font.GothamBold
+				lbl.Text = labelText
+				lbl.TextColor3 = fg
+				lbl.TextSize = 10
+				lbl.TextXAlignment = Enum.TextXAlignment.Center
+				lbl.ZIndex = 7
+			end
+			b.MouseButton1Click:Connect(cb)
+			return b
+		end
+
+		local iconReset = MemoryAssets.Icons.reset or "rbxassetid://10734941499"
+		local iconApply = MemoryAssets.Icons.right_fill or MemoryAssets.Icons.users or ""
+		local iconFav = MemoryAssets.Icons.target_fill or ""
+		local iconNote = MemoryAssets.Icons.pencil or MemoryAssets.Icons.sharp_edit or ""
+		local iconLegend = MemoryAssets.Icons.eye or MemoryAssets.Icons.sliders or ""
+
+		-- Reset Pill (Red)
+		MakeHeaderPillBtn("Reset", iconReset, 68, 58, Color3.fromRGB(36, 16, 20), Color3.fromRGB(245, 85, 85), Color3.fromRGB(115, 36, 44), function()
+			CustomCharState.Enabled = false
+			if CustomCharMainToggle and CustomCharMainToggle.Set then
+				CustomCharMainToggle.Set(false)
+			else
+				ResetOriginalSkin()
+			end
+		end)
+
+		-- Apply Pill (Accent Purple/Green)
+		MakeHeaderPillBtn("Apply", iconApply, 130, 58, Color3.fromRGB(22, 34, 28), Color3.fromRGB(95, 230, 150), Color3.fromRGB(45, 105, 70), function()
+			CustomCharState.Enabled = true
+			if CustomCharState.ModelType == "None" then
+				CustomCharState.ModelType = "Available"
+			end
+			if CustomCharMainToggle and CustomCharMainToggle.Set then
+				CustomCharMainToggle.Set(true)
+			end
+			ApplyCurrentModelTarget()
+		end)
+
+		-- Fav Icon Button
+		local RefreshAllPresetDropdowns = nil
+		MakeHeaderPillBtn("Fav", iconFav, 180, 46, Color3.fromRGB(32, 28, 18), Color3.fromRGB(250, 200, 75), Color3.fromRGB(100, 82, 32), function()
+			local targetKey = nil
+			if CustomCharState.ModelType == "Available" then
+				targetKey = StripStar((CustomCharState.LastActiveGender == "girl") and CustomCharState.SelectedGirl or CustomCharState.SelectedBoy)
+			elseif CustomCharState.ModelType == "File" then
+				targetKey = StripStar(CustomCharState.SelectedFile)
+			elseif CustomCharState.ModelType == "File ++" then
+				targetKey = StripStar(CustomCharState.SelectedFilePlus)
+			else
+				targetKey = StripStar(EmoteState.Selected)
+			end
+			if targetKey and targetKey ~= "" and targetKey ~= "None" then
+				FavSet[targetKey] = not FavSet[targetKey] or nil
+				SafeWriteJSON(FAV_FILE, FavSet)
+				if RefreshAllPresetDropdowns then pcall(RefreshAllPresetDropdowns) end
+				EmotePresetDD.SetOptions(OrganizeFavList(EmoteNamesList))
+				MemoryUI:Notify({
+					Title = "Favourites",
+					Content = (FavSet[targetKey] and "Pinned: " or "Unpinned: ") .. targetKey,
+					Duration = 2,
+				})
+			end
+		end)
+
+		-- Note Icon Button
+		MakeHeaderPillBtn("Note", iconNote, 232, 48, Color3.fromRGB(14, 14, 16), Color3.fromRGB(185, 190, 212), Color3.fromRGB(40, 44, 58), function()
+			local opening = not NoteDrawer.Visible
+			if opening then
+				NoteDrawer.Visible = true
+				NoteDrawer.Size = UDim2.new(1, -24, 0, 0)
+				NVL_Tween(NoteDrawer, 0.22, { Size = UDim2.new(1, -24, 0, 32) })
+				NVL_Tween(HzBody, 0.22, { Position = UDim2.new(0, 0, 0, 78) })
+			else
+				NVL_Tween(NoteDrawer, 0.18, { Size = UDim2.new(1, -24, 0, 0) })
+				NVL_Tween(HzBody, 0.18, { Position = UDim2.new(0, 0, 0, 38) })
+				task.delay(0.18, function()
+					if HzBody.Position.Y.Offset <= 40 then NoteDrawer.Visible = false end
+				end)
+			end
+		end)
+
+		-- Legend Icon Button
+		MakeHeaderPillBtn("Tags", iconLegend, 284, 48, Color3.fromRGB(26, 22, 38), Color3.fromRGB(186, 145, 252), Color3.fromRGB(72, 56, 125), function()
+			if LegendPopup.Visible then LegendPopup.Visible = false else NVL_AnimatePopupOpen(LegendPopup, UDim2.new(0, 290, 0, 215)) end
+		end)
+
+		local saveNoteBtn = Instance.new("TextButton", NoteDrawer)
+		saveNoteBtn.Size = UDim2.new(0, 88, 0, 22)
+		saveNoteBtn.Position = UDim2.new(1, -94, 0.5, -11)
+		saveNoteBtn.BackgroundColor3 = Color3.fromRGB(59, 51, 76)
+		saveNoteBtn.Font = Enum.Font.GothamBold
+		saveNoteBtn.Text = "Save Note"
+		saveNoteBtn.TextColor3 = Color3.fromRGB(245, 245, 255)
+		saveNoteBtn.TextSize = 10
+		saveNoteBtn.ZIndex = 6
+		Instance.new("UICorner", saveNoteBtn).CornerRadius = UDim.new(0, 5)
+		saveNoteBtn.MouseButton1Click:Connect(function()
+			local cur = StripStar((CustomCharState.LastActiveGender == "girl") and CustomCharState.SelectedGirl or CustomCharState.SelectedBoy)
+			local idKey = cur:match("^(%d+)") or cur
+			if idKey ~= "" then
+				CharNotes[idKey] = NoteInputBox.Text
+				SafeWriteJSON(NOTES_FILE, CharNotes)
+				MemoryUI:Notify({ Title = "Note Saved", Content = idKey .. " -> " .. NoteInputBox.Text, Duration = 2 })
+			end
+		end)
+	end
+
+	local leftItemsContainer = CardCCLeft.Instance:FindFirstChild("Items")
+
+	CustomCharMainToggle = CardCCLeft:CreateToggle({
+		Name = "Custom character",
+		Default = false,
+		Callback = function(v)
+			CustomCharState.Enabled = v
+			if v then
+				ApplyCurrentModelTarget()
+			else
+				ResetOriginalSkin()
+			end
+		end,
+	})
+
+	-- Helper to create sub-containers inside LeftPane that are NOT touched by FilterCardsBySubTab()
+	local ModeContainers = {}
+	local function CreateModeSubCard(modeName)
+		local subCard = PlayersTab:CreateCard({ Title = modeName, Side = "left", SubTab = "Self" })
+		for i = #PlayersTab.Cards, 1, -1 do
+			if PlayersTab.Cards[i] == subCard then table.remove(PlayersTab.Cards, i); break end
+		end
+		local inst = subCard.Instance
+		inst.Parent = leftItemsContainer
+		inst.BackgroundColor3 = Color3.fromRGB(12, 12, 13)
+		inst.Visible = false
+		for _, ch in ipairs(inst:GetChildren()) do
+			if ch.Name == "Header" or ch.Name == "Divider" then
+				ch:Destroy()
+			elseif ch.Name == "Items" then
+				ch.Position = UDim2.new(0, 0, 0, 0)
+			end
+		end
+		ModeContainers[modeName] = inst
+		return subCard, inst:FindFirstChild("Items")
+	end
+
+	local ModelTypeDD = CardCCLeft:CreateDropdown({
+		Name = "Model type",
+		Options = { "None", "Available", "Custom id", "File", "File ++", "ID ++", "Ingame Copier" },
+		Default = "None",
+		Callback = function(opt)
+			CustomCharState.ModelType = opt
+			for mName, frame in pairs(ModeContainers) do
+				NVL_AnimateSubCardShow(frame, mName == opt)
+			end
+			if opt ~= "None" and CustomCharState.Enabled then
+				ApplyCurrentModelTarget()
+			end
+		end,
+	})
+
+	-- [Mode 1: Available]
+	local SubAvail, _ = CreateModeSubCard("Available")
+	local BoyDD = SubAvail:CreateDropdown({
+		Name = "ID 1 (Boy)",
+		Options = OrganizeFavList(SavedCharLists.boy),
+		Default = FormatWithFav(SavedCharLists.boy[1]),
+		Callback = function(opt)
+			CustomCharState.SelectedBoy = opt
+			CustomCharState.LastActiveGender = "boy"
+			local idKey = StripStar(opt):match("^(%d+)")
+			if idKey and CharNotes[idKey] then NoteInputBox.Text = CharNotes[idKey] end
+			if CustomCharState.Enabled and CustomCharState.ModelType == "Available" then
+				ApplyCustomCharacter(opt)
+			end
+		end,
+	})
+	local GirlDD = SubAvail:CreateDropdown({
+		Name = "ID 2 (Girl)",
+		Options = OrganizeFavList(SavedCharLists.girl),
+		Default = FormatWithFav(SavedCharLists.girl[1]),
+		Callback = function(opt)
+			CustomCharState.SelectedGirl = opt
+			CustomCharState.LastActiveGender = "girl"
+			local idKey = StripStar(opt):match("^(%d+)")
+			if idKey and CharNotes[idKey] then NoteInputBox.Text = CharNotes[idKey] end
+			if CustomCharState.Enabled and CustomCharState.ModelType == "Available" then
+				ApplyCustomCharacter(opt)
+			end
+		end,
+	})
+
+	-- [Mode 2: Custom id]
+	local SubCustomId, SubCustomIdItems = CreateModeSubCard("Custom id")
+	SubCustomId:CreateInput({
+		Placeholder = "Username or User ID (e.g. 151597600)",
+		Callback = function(txt)
+			CustomCharState.CustomIdText = txt
+		end,
+	})
+	SubCustomId:CreateDropdown({
+		Name = "Target List",
+		Options = { "ID 1 (Boy)", "ID 2 (Girl)" },
+		Default = "ID 1 (Boy)",
+		Callback = function(opt)
+			CustomCharState.CustomGenderTarget = opt
+		end,
+	})
+	CreateHorizontalBtnRow(SubCustomIdItems, {
+		{
+			Text = "+ Add ID",
+			Accent = true,
+			Callback = function()
+				local raw = CustomCharState.CustomIdText
+				if not raw or raw == "" then return end
+				local numId = tonumber(raw:match("%d+"))
+				local uName = raw
+				if numId then
+					pcall(function() uName = Players:GetNameFromUserIdAsync(numId) end)
+				else
+					pcall(function() numId = Players:GetUserIdFromNameAsync(raw) end)
+				end
+				if not numId then
+					MemoryUI:Notify({ Title = "Custom ID", Content = "Invalid User ID or Username!", Duration = 2.5 })
+					return
+				end
+				local noteSuffix = (NoteInputBox.Text ~= "" and (" - " .. NoteInputBox.Text)) or ""
+				local entry = tostring(numId) .. " [" .. tostring(uName) .. noteSuffix .. "]"
+				local targetTbl = (CustomCharState.CustomGenderTarget == "ID 2 (Girl)") and SavedCharLists.girl or SavedCharLists.boy
+				table.insert(targetTbl, entry)
+				SafeWriteJSON(SAVED_IDS_FILE, SavedCharLists)
+				BoyDD.SetOptions(OrganizeFavList(SavedCharLists.boy))
+				GirlDD.SetOptions(OrganizeFavList(SavedCharLists.girl))
+				MemoryUI:Notify({ Title = "Custom ID", Content = "Added: " .. entry, Duration = 2.5 })
+			end,
+		},
+		{
+			Text = "Apply Now",
+			Callback = function()
+				if CustomCharState.CustomIdText ~= "" then
+					ApplyCustomCharacter(CustomCharState.CustomIdText)
+				end
+			end,
+		},
+		{
+			Text = "Delete",
+			Danger = true,
+			Callback = function()
+				local targetTbl = (CustomCharState.CustomGenderTarget == "ID 2 (Girl)") and SavedCharLists.girl or SavedCharLists.boy
+				local chosen = StripStar((CustomCharState.CustomGenderTarget == "ID 2 (Girl)") and CustomCharState.SelectedGirl or CustomCharState.SelectedBoy)
+				for i = #targetTbl, 1, -1 do
+					if StripStar(targetTbl[i]) == chosen and #targetTbl > 1 then
+						table.remove(targetTbl, i)
+						SafeWriteJSON(SAVED_IDS_FILE, SavedCharLists)
+						BoyDD.SetOptions(OrganizeFavList(SavedCharLists.boy))
+						GirlDD.SetOptions(OrganizeFavList(SavedCharLists.girl))
+						MemoryUI:Notify({ Title = "Custom ID", Content = "Deleted: " .. chosen, Duration = 2 })
+						break
+					end
+				end
+			end,
+		},
+	})
+
+	-- [Mode 3: File (.rbm — 31 Built-in Cloud GitHub Presets + Local Character/)]
+	local SubFile, SubFileItems = CreateModeSubCard("File")
+	local FileRbmList = ScanRbmFolder({ BASE_DIR .. "/Character", "NVL_Private/Character", "Character" }, true)
+	local FileDD = SubFile:CreateDropdown({
+		Name = "File (.rbm)",
+		Options = FileRbmList,
+		Default = FileRbmList[1],
+		Callback = function(opt)
+			CustomCharState.SelectedFile = opt
+			if CustomCharState.Enabled and CustomCharState.ModelType == "File" then
+				ApplyCurrentModelTarget()
+			end
+		end,
+	})
+	CreateHorizontalBtnRow(SubFileItems, {
+		{
+			Text = "Wear .rbm",
+			Accent = true,
+			Callback = function()
+				local d = LoadRbmDataAndDesc(CustomCharState.SelectedFile)
+				if d then ApplyHumanoidDescriptionToLocal(d, StripStar(CustomCharState.SelectedFile)) end
+			end,
+		},
+		{
+			Text = "Save ID -> .rbm",
+			Callback = function()
+				local src = (CustomCharState.CustomIdText ~= "" and CustomCharState.CustomIdText) or CustomCharState.SelectedBoy
+				local fn = SaveUserIdToRbmFolder(src, "Character", NoteInputBox.Text)
+				if fn then
+					local list = ScanRbmFolder({ BASE_DIR .. "/Character", "NVL_Private/Character", "Character" }, true)
+					FileDD.SetOptions(list)
+					FileDD.Set(fn)
+				end
+			end,
+		},
+		{
+			Text = "Delete Local",
+			Danger = true,
+			Callback = function()
+				local clean = StripStar(CustomCharState.SelectedFile)
+				local p = BASE_DIR .. "/Character/" .. clean
+				if isfile and delfile and isfile(p) then
+					pcall(delfile, p)
+					FileDD.SetOptions(ScanRbmFolder({ BASE_DIR .. "/Character", "Character" }, true))
+					MemoryUI:Notify({ Title = "File", Content = "Deleted local cache: " .. clean, Duration = 2 })
+				end
+			end,
+		},
+	})
+
+	-- [Mode 4: File ++ (.rbm)]
+	local SubFilePlus, SubFilePlusItems = CreateModeSubCard("File ++")
+	local FilePlusList = ScanRbmFolder({ BASE_DIR .. "/FilePlusPlus", "NVL_Private/FilePlusPlus", "FilePlusPlus" }, false)
+	CustomCharState.SelectedFilePlus = FilePlusList[1]
+	local FilePlusDD = SubFilePlus:CreateDropdown({
+		Name = "File ++ (.rbm)",
+		Options = FilePlusList,
+		Default = FilePlusList[1],
+		Callback = function(opt)
+			CustomCharState.SelectedFilePlus = opt
+			if CustomCharState.Enabled and CustomCharState.ModelType == "File ++" then
+				ApplyCurrentModelTarget()
+			end
+		end,
+	})
+	CreateHorizontalBtnRow(SubFilePlusItems, {
+		{
+			Text = "Save ID -> File++",
+			Accent = true,
+			Callback = function()
+				local src = (CustomCharState.CustomIdText ~= "" and CustomCharState.CustomIdText) or CustomCharState.SelectedGirl
+				local fn = SaveUserIdToRbmFolder(src, "FilePlusPlus", NoteInputBox.Text)
+				if fn then
+					local list = ScanRbmFolder({ BASE_DIR .. "/FilePlusPlus", "FilePlusPlus" }, false)
+					FilePlusDD.SetOptions(list)
+					FilePlusDD.Set(fn)
+				end
+			end,
+		},
+		{
+			Text = "Delete File++",
+			Danger = true,
+			Callback = function()
+				local clean = StripStar(CustomCharState.SelectedFilePlus)
+				local p = BASE_DIR .. "/FilePlusPlus/" .. clean
+				if isfile and delfile and isfile(p) then
+					pcall(delfile, p)
+					FilePlusDD.SetOptions(ScanRbmFolder({ BASE_DIR .. "/FilePlusPlus", "FilePlusPlus" }, false))
+					MemoryUI:Notify({ Title = "File ++", Content = "Deleted: " .. clean, Duration = 2 })
+				end
+			end,
+		},
+	})
+
+	-- [Mode 5: ID ++ (Composite Multi-ID Outfit Manager)]
+	local SubIdPlus, SubIdPlusItems = CreateModeSubCard("ID ++")
+	local function GetIdPlusNames()
+		local names = {}
+		for k, _ in pairs(IDPlusPresets) do table.insert(names, k) end
+		table.sort(names)
+		if #names == 0 then table.insert(names, "None") end
+		return names
+	end
+	local IdPlusDD = SubIdPlus:CreateDropdown({
+		Name = "ID ++ Preset",
+		Options = GetIdPlusNames(),
+		Default = GetIdPlusNames()[1],
+		Callback = function(opt)
+			CustomCharState.SelectedIdPlus = opt
+			if CustomCharState.Enabled and CustomCharState.ModelType == "ID ++" then
+				ApplyCurrentModelTarget()
+			end
+		end,
+	})
+	SubIdPlus:CreateInput({
+		Placeholder = "ID++ Preset Name (e.g. My Combo)",
+		Callback = function(txt) CustomCharState.IdPlusNameInput = txt end,
+	})
+	SubIdPlus:CreateInput({
+		Placeholder = "Asset IDs CSV (e.g. 139607718, 1029025, 14027730224)",
+		Callback = function(txt) CustomCharState.IdPlusCsvInput = txt end,
+	})
+	CreateHorizontalBtnRow(SubIdPlusItems, {
+		{
+			Text = "Save ID++",
+			Accent = true,
+			Callback = function()
+				local pName = (CustomCharState.IdPlusNameInput ~= "" and CustomCharState.IdPlusNameInput) or ("Combo_" .. os.time())
+				if CustomCharState.IdPlusCsvInput == "" then return end
+				IDPlusPresets[pName] = CustomCharState.IdPlusCsvInput
+				SafeWriteJSON(BASE_DIR .. "/nvl_id_plus_presets.json", IDPlusPresets)
+				IdPlusDD.SetOptions(GetIdPlusNames())
+				IdPlusDD.Set(pName)
+				MemoryUI:Notify({ Title = "ID ++", Content = "Saved composite preset: " .. pName, Duration = 2.5 })
+			end,
+		},
+		{
+			Text = "Wear CSV",
+			Callback = function() ApplyCurrentModelTarget() end,
+		},
+		{
+			Text = "Delete",
+			Danger = true,
+			Callback = function()
+				local cur = CustomCharState.SelectedIdPlus
+				if cur and IDPlusPresets[cur] then
+					IDPlusPresets[cur] = nil
+					SafeWriteJSON(BASE_DIR .. "/nvl_id_plus_presets.json", IDPlusPresets)
+					IdPlusDD.SetOptions(GetIdPlusNames())
+				end
+			end,
+		},
+	})
+
+	-- [Mode 6: Ingame Copier]
+	local _local_server_desc_cache = nil
+	local function GetLocalSkinSourceStatus()
+		local reasons = {}
+		if flags["custom_character"] or active_custom_desc ~= nil then
+			table.insert(reasons, "Custom Character")
+		end
+		if WardrobeState and WardrobeState.Enabled then
+			table.insert(reasons, "Wardrobe")
+		end
+		if BodySystemState.Korblox or flags["misc_korblox"] then
+			table.insert(reasons, "Korblox")
+		end
+		if BodySystemState.Headless then
+			table.insert(reasons, "Headless")
+		end
+		if BodySystemState.Material and BodySystemState.Material ~= "SmoothPlastic" then
+			table.insert(reasons, "Material:" .. tostring(BodySystemState.Material))
+		end
+		if BodySystemState.Scales then
+			local sc = BodySystemState.Scales
+			if sc.Height ~= 1 or sc.Width ~= 1 or sc.Depth ~= 1 or sc.Head ~= 1 then
+				table.insert(reasons, "BodyScales")
+			end
+		end
+
+		-- Also compare live Character clothing/accessories against Server HumanoidDescription if no flag is set
+		if #reasons == 0 and lp and lp.Character then
+			if not _local_server_desc_cache then
+				pcall(function()
+					_local_server_desc_cache = Players:GetHumanoidDescriptionFromUserIdAsync(lp.UserId)
+				end)
+			end
+			if _local_server_desc_cache then
+				local liveDesc = extract_character_outfit(lp.Character, lp)
+				if liveDesc then
+					if liveDesc.Shirt ~= _local_server_desc_cache.Shirt or liveDesc.Pants ~= _local_server_desc_cache.Pants then
+						table.insert(reasons, "Client Clothing")
+					else
+						local okL, accL = pcall(function() return liveDesc:GetAccessories(true) end)
+						local okS, accS = pcall(function() return _local_server_desc_cache:GetAccessories(true) end)
+						if okL and okS and #accL ~= #accS then
+							table.insert(reasons, "Client Accessories")
+						end
+					end
+				end
+			end
+		end
+
+		if #reasons > 0 then
+			return "Client", table.concat(reasons, ", ")
+		end
+		return "Server", "Original Avatar"
+	end
+
+	local SetSkinSourceSelectorVisible = nil
+	local RefreshCopierPlayerData = nil
+	local _server_desc_cache = {}
+	local CheckPlayerServerVsClientSkin = nil
+	;(function()
+	local function BuildItemsFromDesc(desc)
+		local list, map = {}, {}
+		if not desc then return { "[Empty]" }, {} end
+		local function push(tag, id)
+			local n = tonumber(id)
+			if n and n > 0 then
+				local label = tag .. " (" .. tostring(n) .. ")"
+				table.insert(list, label)
+				map[label] = tostring(n)
+			end
+		end
+		push("Shirt", desc.Shirt)
+		push("Pants", desc.Pants)
+		push("T-Shirt", desc.GraphicTShirt)
+		push("Face", desc.Face)
+		push("Head", desc.Head)
+		local okAcc, accs = pcall(function() return desc:GetAccessories(true) end)
+		if okAcc and type(accs) == "table" then
+			for _, a in ipairs(accs) do
+				push("Acc", a.AssetId)
+			end
+		end
+		if #list == 0 then list = { "[Empty]" } end
+		return list, map
+	end
+
+	CheckPlayerServerVsClientSkin = function(targetPlr)
+		if not targetPlr or not targetPlr.Character then
+			return false, nil, nil, {}, {}, {}, {}
+		end
+		local clientDesc, clientRbm, clientList, clientMap = ExtractCharacterToRbm(targetPlr)
+		if targetPlr == lp and active_custom_desc and (flags["custom_character"] or CustomCharState.Enabled) then
+			clientDesc = active_custom_desc
+		end
+		local srvDesc = _server_desc_cache[targetPlr.UserId]
+		if not srvDesc then
+			local okD, resD = pcall(function() return Players:GetHumanoidDescriptionFromUserIdAsync(targetPlr.UserId) end)
+			if okD and resD then
+				srvDesc = resD
+				_server_desc_cache[targetPlr.UserId] = srvDesc
+			end
+		end
+		if not srvDesc or not clientDesc then
+			return false, clientDesc, srvDesc, clientList or { "[Empty]" }, clientMap or {}, { "[Empty]" }, {}
+		end
+		local isDiff = false
+		if targetPlr == lp then
+			local modeLabel = GetLocalSkinSourceStatus()
+			isDiff = (modeLabel == "Client")
+		else
+			if clientDesc.Shirt ~= srvDesc.Shirt or clientDesc.Pants ~= srvDesc.Pants or clientDesc.Face ~= srvDesc.Face or clientDesc.Head ~= srvDesc.Head then
+				isDiff = true
+			else
+				local okL, accL = pcall(function() return clientDesc:GetAccessories(true) end)
+				local okS, accS = pcall(function() return srvDesc:GetAccessories(true) end)
+				if okL and okS then
+					if #accL ~= #accS then
+						isDiff = true
+					else
+						local sSet = {}
+						for _, a in ipairs(accS) do sSet[tonumber(a.AssetId) or 0] = true end
+						for _, a in ipairs(accL) do
+							if not sSet[tonumber(a.AssetId) or 0] then isDiff = true; break end
+						end
+					end
+				end
+			end
+		end
+		local srvList, srvMap = BuildItemsFromDesc(srvDesc)
+		return isDiff, clientDesc, srvDesc, clientList or { "[Empty]" }, clientMap or {}, srvList, srvMap, clientRbm
+	end
+	end)()
+
+	local SubCopier, SubCopierItems = CreateModeSubCard("Ingame Copier")
+	local CopierLiveDD = SubCopier:CreateDropdown({
+		Name = "Server Player",
+		Options = GetServerPlayerNames(),
+		Default = "You",
+		Callback = function(opt)
+			CustomCharState.CopierLivePlayer = opt
+			if RefreshCopierPlayerData then
+				RefreshCopierPlayerData(opt)
+			end
+		end,
+	})
+	NVL_Connect(Players.PlayerAdded, function() CopierLiveDD.SetOptions(GetServerPlayerNames()) end)
+	NVL_Connect(Players.PlayerRemoving, function() task.defer(function() CopierLiveDD.SetOptions(GetServerPlayerNames()) end) end)
+
+	local CopierFilesInit = ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "NVL_Private/IngameCopier", "IngameCopier" }, false)
+	local CopierPresetDD = SubCopier:CreateDropdown({
+		Name = "Presets",
+		Options = CopierFilesInit,
+		Default = CopierFilesInit[1],
+		Callback = function(opt)
+			CustomCharState.CopierSavedPreset = opt
+			if opt ~= "None" and CustomCharState.Enabled and CustomCharState.ModelType == "Ingame Copier" then
+				local d = LoadRbmDataAndDesc(opt)
+				if d then ApplyHumanoidDescriptionToLocal(d, StripStar(opt)) end
+			end
+		end,
+	})
+	SubCopier:CreateInput({
+		Placeholder = "Preset Name (Auto if empty)",
+		Callback = function(txt) CustomCharState.CopierPresetName = txt end,
+	})
+	local CopierItemsDD = SubCopier:CreateDropdown({
+		Name = "Items (Copy ID)",
+		Options = { "[Empty]" },
+		Default = "[Empty]",
+		Callback = function(opt)
+			local idStr = CustomCharState.CopierItemMap[opt] or tostring(opt):match("(%d+)")
+			if idStr and setclipboard then
+				pcall(setclipboard, idStr)
+				MemoryUI:Notify({ Title = "Ingame Copier", Content = "Copied Item ID: " .. idStr, Duration = 2 })
+			end
+		end,
+	})
+
+	-- Fade-animated 2-option selector ("Client" / "Server") shown below Items (Copy ID) when skins differ
+	;(function()
+	local SkinSourceContainer = Instance.new("CanvasGroup")
+	SkinSourceContainer.Name = "SkinSourceFadeSelector"
+	SkinSourceContainer.Parent = SubCopierItems
+	SkinSourceContainer.Size = UDim2.new(1, 0, 0, 0)
+	SkinSourceContainer.BackgroundTransparency = 1
+	SkinSourceContainer.BorderSizePixel = 0
+	SkinSourceContainer.GroupTransparency = 1
+	SkinSourceContainer.Visible = false
+	SkinSourceContainer.ClipsDescendants = true
+	SkinSourceContainer.ZIndex = 4
+
+	local SkinSourceInner = Instance.new("Frame", SkinSourceContainer)
+	SkinSourceInner.Size = UDim2.new(1, -24, 0, 30)
+	SkinSourceInner.Position = UDim2.new(0, 12, 0, 2)
+	SkinSourceInner.BackgroundTransparency = 1
+	SkinSourceInner.ZIndex = 4
+
+	local SkinSourceLabel = Instance.new("TextLabel", SkinSourceInner)
+	SkinSourceLabel.Size = UDim2.new(0.42, 0, 1, 0)
+	SkinSourceLabel.BackgroundTransparency = 1
+	SkinSourceLabel.Font = Enum.Font.GothamMedium
+	SkinSourceLabel.Text = "Skin Source:"
+	SkinSourceLabel.TextColor3 = Color3.fromRGB(175, 178, 192)
+	SkinSourceLabel.TextSize = 11
+	SkinSourceLabel.TextXAlignment = Enum.TextXAlignment.Left
+	SkinSourceLabel.ZIndex = 5
+
+	local ClientSourceBtn = Instance.new("TextButton", SkinSourceInner)
+	ClientSourceBtn.Size = UDim2.new(0.27, -3, 0, 24)
+	ClientSourceBtn.Position = UDim2.new(0.44, 0, 0.5, -12)
+	ClientSourceBtn.BackgroundColor3 = Color3.fromRGB(59, 51, 76)
+	ClientSourceBtn.BorderSizePixel = 0
+	ClientSourceBtn.Font = Enum.Font.GothamBold
+	ClientSourceBtn.Text = "Client"
+	ClientSourceBtn.TextColor3 = Color3.fromRGB(240, 240, 250)
+	ClientSourceBtn.TextSize = 10.5
+	ClientSourceBtn.ZIndex = 5
+	Instance.new("UICorner", ClientSourceBtn).CornerRadius = UDim.new(0, 5)
+	local clientSrcStroke = Instance.new("UIStroke", ClientSourceBtn)
+	clientSrcStroke.Color = Color3.fromRGB(186, 145, 252)
+	clientSrcStroke.Thickness = 1
+
+	local ServerSourceBtn = Instance.new("TextButton", SkinSourceInner)
+	ServerSourceBtn.Size = UDim2.new(0.27, -3, 0, 24)
+	ServerSourceBtn.Position = UDim2.new(0.73, 3, 0.5, -12)
+	ServerSourceBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+	ServerSourceBtn.BorderSizePixel = 0
+	ServerSourceBtn.Font = Enum.Font.GothamMedium
+	ServerSourceBtn.Text = "Server"
+	ServerSourceBtn.TextColor3 = Color3.fromRGB(170, 174, 188)
+	ServerSourceBtn.TextSize = 10.5
+	ServerSourceBtn.ZIndex = 5
+	Instance.new("UICorner", ServerSourceBtn).CornerRadius = UDim.new(0, 5)
+	local serverSrcStroke = Instance.new("UIStroke", ServerSourceBtn)
+	serverSrcStroke.Color = Color3.fromRGB(36, 36, 42)
+	serverSrcStroke.Thickness = 1
+
+	local function UpdateSkinSourceVisuals()
+		local isClient = (CustomCharState.CopierSkinSource ~= "Server")
+		NVL_Tween(ClientSourceBtn, 0.16, { BackgroundColor3 = isClient and Color3.fromRGB(59, 51, 76) or Color3.fromRGB(18, 18, 22) })
+		NVL_Tween(clientSrcStroke, 0.16, { Color = isClient and Color3.fromRGB(186, 145, 252) or Color3.fromRGB(36, 36, 42) })
+		ClientSourceBtn.TextColor3 = isClient and Color3.fromRGB(240, 240, 250) or Color3.fromRGB(170, 174, 188)
+		ClientSourceBtn.Font = isClient and Enum.Font.GothamBold or Enum.Font.GothamMedium
+
+		NVL_Tween(ServerSourceBtn, 0.16, { BackgroundColor3 = (not isClient) and Color3.fromRGB(59, 51, 76) or Color3.fromRGB(18, 18, 22) })
+		NVL_Tween(serverSrcStroke, 0.16, { Color = (not isClient) and Color3.fromRGB(186, 145, 252) or Color3.fromRGB(36, 36, 42) })
+		ServerSourceBtn.TextColor3 = (not isClient) and Color3.fromRGB(240, 240, 250) or Color3.fromRGB(170, 174, 188)
+		ServerSourceBtn.Font = (not isClient) and Enum.Font.GothamBold or Enum.Font.GothamMedium
+	end
+
+	local _skin_source_anim_id = 0
+	SetSkinSourceSelectorVisible = function(show)
+		_skin_source_anim_id = _skin_source_anim_id + 1
+		local myAnim = _skin_source_anim_id
+		if show then
+			SkinSourceContainer.Visible = true
+			NVL_Tween(SkinSourceContainer, 0.28, { Size = UDim2.new(1, 0, 0, 34), GroupTransparency = 0 })
+		else
+			NVL_Tween(SkinSourceContainer, 0.22, { Size = UDim2.new(1, 0, 0, 0), GroupTransparency = 1 })
+			task.delay(0.24, function()
+				if _skin_source_anim_id == myAnim and SkinSourceContainer.GroupTransparency >= 0.95 then
+					SkinSourceContainer.Visible = false
+				end
+			end)
+		end
+	end
+
+	local function SelectSkinSource(sourceName)
+		CustomCharState.CopierSkinSource = sourceName
+		UpdateSkinSourceVisuals()
+		if sourceName == "Server" then
+			if CustomCharState.CopierServerItems then
+				CustomCharState.CopierLastItems = CustomCharState.CopierServerItems
+				CustomCharState.CopierItemMap = CustomCharState.CopierServerMap or {}
+				CopierItemsDD.SetOptions(CustomCharState.CopierServerItems)
+			end
+			CustomCharState.CopierLastDesc = CustomCharState.CopierServerDesc
+		else
+			if CustomCharState.CopierClientItems then
+				CustomCharState.CopierLastItems = CustomCharState.CopierClientItems
+				CustomCharState.CopierItemMap = CustomCharState.CopierClientMap or {}
+				CopierItemsDD.SetOptions(CustomCharState.CopierClientItems)
+			end
+			CustomCharState.CopierLastDesc = CustomCharState.CopierClientDesc
+		end
+	end
+
+	ClientSourceBtn.MouseButton1Click:Connect(function() SelectSkinSource("Client") end)
+	ServerSourceBtn.MouseButton1Click:Connect(function() SelectSkinSource("Server") end)
+
+	RefreshCopierPlayerData = function(opt)
+		local targetPlr = (opt == "You") and lp or Players:FindFirstChild(opt)
+		if not targetPlr or not targetPlr.Character then
+			SetSkinSourceSelectorVisible(false)
+			return
+		end
+		task.spawn(function()
+			local isDiff, cDesc, sDesc, cList, cMap, sList, sMap, cRbm = CheckPlayerServerVsClientSkin(targetPlr)
+			CustomCharState.CopierClientDesc = cDesc
+			CustomCharState.CopierServerDesc = sDesc
+			CustomCharState.CopierClientItems = cList
+			CustomCharState.CopierClientMap = cMap
+			CustomCharState.CopierServerItems = sList
+			CustomCharState.CopierServerMap = sMap
+			CustomCharState.CopierLastRbm = cRbm
+			if isDiff then
+				UpdateSkinSourceVisuals()
+				SetSkinSourceSelectorVisible(true)
+				SelectSkinSource(CustomCharState.CopierSkinSource or "Client")
+				if opt == "You" then
+					local modeLabel, detail = GetLocalSkinSourceStatus()
+					MemoryUI:Notify({ Title = "Ingame Copier (You)", Content = "Client & Server skins differ! (" .. detail .. ")", Duration = 3 })
+				else
+					MemoryUI:Notify({ Title = "Ingame Copier", Content = opt .. " has different Client & Server skins — choose Client or Server.", Duration = 3 })
+				end
+			else
+				CustomCharState.CopierSkinSource = "Client"
+				SetSkinSourceSelectorVisible(false)
+				SelectSkinSource("Client")
+			end
+		end)
+	end
+	end)()
+
+	OnCopierUpdatedCallback = function(newSavedFile, newItemsList, newMap, newDesc, newRbm)
+		if newSavedFile then
+			local list = ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "NVL_Private/IngameCopier", "IngameCopier" }, false)
+			CopierPresetDD.SetOptions(list)
+			CopierPresetDD.Set(newSavedFile)
+		end
+		if newItemsList then
+			CustomCharState.CopierLastItems = newItemsList
+			CustomCharState.CopierItemMap = newMap or {}
+			CopierItemsDD.SetOptions(newItemsList)
+		end
+		if newDesc then CustomCharState.CopierLastDesc = newDesc end
+		if newRbm then CustomCharState.CopierLastRbm = newRbm end
+	end
+
+	CreateHorizontalBtnRow(SubCopierItems, {
+		{
+			Text = "Wear",
+			Accent = true,
+			Callback = function()
+				CustomCharState.Enabled = true
+				flags["custom_character"] = true
+				if CustomCharMainToggle and CustomCharMainToggle.Set then
+					pcall(CustomCharMainToggle.Set, true)
+				end
+				local targetName = CustomCharState.CopierLivePlayer
+				local srcMode = CustomCharState.CopierSkinSource or "Client"
+				if targetName == "You" then
+					local modeLabel, detail = GetLocalSkinSourceStatus()
+					if srcMode == "Server" and CustomCharState.CopierServerDesc then
+						ApplyHumanoidDescriptionToLocal(CustomCharState.CopierServerDesc, "You [Server]")
+					elseif lp and lp.Character then
+						local desc, rbm = ExtractCharacterToRbm(lp)
+						if modeLabel == "Client" and active_custom_desc then
+							desc = active_custom_desc
+						end
+						CustomCharState.CopierLastDesc = desc
+						CustomCharState.CopierLastRbm = rbm
+						if desc then
+							ApplyHumanoidDescriptionToLocal(desc, "You [" .. modeLabel .. ": " .. detail .. "]")
+						end
+					end
+				elseif targetName ~= "" and targetName ~= "No other players" then
+					if srcMode == "Server" and CustomCharState.CopierServerDesc then
+						ApplyHumanoidDescriptionToLocal(CustomCharState.CopierServerDesc, targetName .. " [Server]")
+					else
+						CopyOutfitFromPlayer(targetName)
+					end
+				elseif CustomCharState.CopierSavedPreset ~= "None" then
+					local d = LoadRbmDataAndDesc(CustomCharState.CopierSavedPreset)
+					if d then ApplyHumanoidDescriptionToLocal(d, StripStar(CustomCharState.CopierSavedPreset)) end
+				end
+			end,
+		},
+		{
+			Text = "Inspect",
+			Callback = function()
+				local targetName = CustomCharState.CopierLivePlayer
+				local targetPlr = (targetName == "You") and lp or Players:FindFirstChild(targetName)
+				if targetPlr and OpenPlayerInspector then
+					OpenPlayerInspector(targetPlr)
+				else
+					MemoryUI:Notify({ Title = "Ingame Copier", Content = "Select a valid player first!", Duration = 2 })
+				end
+			end,
+		},
+		{
+			Text = "Save",
+			Callback = function()
+				local targetName = CustomCharState.CopierLivePlayer
+				local p = (targetName == "You") and lp or Players:FindFirstChild(targetName)
+				local rbmToSave = nil
+				if CustomCharState.CopierSkinSource == "Server" and CustomCharState.CopierServerDesc then
+					local sd = CustomCharState.CopierServerDesc
+					local accList = {}
+					local okA, accs = pcall(function() return sd:GetAccessories(true) end)
+					if okA and type(accs) == "table" then
+						for _, a in ipairs(accs) do
+							table.insert(accList, { id = a.AssetId, assetType = { name = "Hat" }, meta = { order = a.Order, puffiness = a.Puffiness, isLayered = a.IsLayered } })
+						end
+					end
+					rbmToSave = {
+						userId = (p and p.UserId) or lp.UserId,
+						name = targetName,
+						avatarData = {
+							scales = { height = sd.HeightScale, width = sd.WidthScale, head = sd.HeadScale, depth = sd.DepthScale, proportion = sd.ProportionScale, bodyType = sd.BodyTypeScale },
+							bodyColors = {
+								headColor = c3_to_hex(sd.HeadColor), torsoColor = c3_to_hex(sd.TorsoColor),
+								leftArmColor = c3_to_hex(sd.LeftArmColor), rightArmColor = c3_to_hex(sd.RightArmColor),
+								leftLegColor = c3_to_hex(sd.LeftLegColor), rightLegColor = c3_to_hex(sd.RightLegColor),
+							},
+							assets = accList,
+							shirt = sd.Shirt, pants = sd.Pants, graphicTShirt = sd.GraphicTShirt,
+							face = sd.Face, head = sd.Head,
+						},
+					}
+				elseif p and p.Character then
+					local _, extractedRbm = ExtractCharacterToRbm(p)
+					rbmToSave = extractedRbm or CustomCharState.CopierLastRbm
+				else
+					rbmToSave = CustomCharState.CopierLastRbm
+				end
+				if not rbmToSave or not writefile then
+					MemoryUI:Notify({ Title = "Copier", Content = "Select or inspect a player first!", Duration = 2.5 })
+					return
+				end
+				EnsureFolders()
+				local rawPreset = tostring(CustomCharState.CopierPresetName or ""):gsub("[\\/:*?\"<>|]", "_"):match("^%s*(.-)%s*$")
+				local fn = (rawPreset ~= "" and rawPreset)
+					or (targetName ~= "" and targetName)
+					or ("Copier_" .. os.time())
+				if not fn:match("%.rbm$") then fn = fn .. ".rbm" end
+				pcall(writefile, BASE_DIR .. "/IngameCopier/" .. fn, HttpService:JSONEncode(rbmToSave))
+				CustomCharState.CopierSavedPreset = fn
+				OnCopierUpdatedCallback(fn)
+				MemoryUI:Notify({ Title = "Copier", Content = "Saved preset: " .. fn, Duration = 2.5 })
+			end,
+		},
+		{
+			Text = "Delete",
+			Danger = true,
+			Callback = function()
+				local clean = StripStar(CustomCharState.CopierSavedPreset)
+				local p = BASE_DIR .. "/IngameCopier/" .. clean
+				if isfile and delfile and isfile(p) then
+					pcall(delfile, p)
+					CopierPresetDD.SetOptions(ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "IngameCopier" }, false))
+					MemoryUI:Notify({ Title = "Copier", Content = "Deleted: " .. clean, Duration = 2 })
+				end
+			end,
+		},
+	})
+
+	-- Core Character Toggles (Exact match with Image 1 + NVL-Win enhancements)
+	CardCCLeft:CreateToggle({
+		Name = "Korblox",
+		Default = false,
+		Callback = function(v)
+			SetKorbloxLeg(v)
+		end,
+	})
+
+	CardCCLeft:CreateToggle({
+		Name = "Headless Mode",
+		Default = false,
+		Callback = function(v)
+			SetHeadless(v)
+		end,
+	})
+
+	CardCCLeft:CreateToggle({
+		Name = "Enable Animation",
+		Default = true,
+		Callback = function(v)
+			local is_enabled = (v == true)
+			BodySystemState.EnableAnimation = is_enabled
+			flags["enable_animation"] = is_enabled
+			flags["custom_char_enable_animation"] = is_enabled
+			local char = lp and lp.Character
+			if not char then return end
+			if is_enabled then
+				if flags["custom_character"] or CustomCharState.Enabled then
+					if active_custom_desc and apply_custom_character then
+						apply_custom_character(active_custom_desc)
+					else
+						ApplyCurrentModelTarget()
+					end
+				end
+			else
+				if stop_action_locomotion then
+					stop_action_locomotion(char)
+				end
+				local anim = char:FindFirstChild("Animate")
+				if anim then anim.Disabled = false end
+			end
+		end,
+	})
+
+	CardCCLeft:CreateToggle({
+		Name = "Click player to inspect outfit",
+		Default = false,
+		Callback = function(v)
+			ClickInspectEnabled = v
+			flags["target_inspector_click_enabled"] = (v == true)
+			MemoryUI:Notify({
+				Title = "Outfit Inspector",
+				Content = v and "Click any player in-game to open 3D Outfit Inspector!" or "Click-to-Inspect disabled.",
+				Duration = 2.5,
+			})
+		end,
+	})
+
+	-- Collapsible Body Scales, Material & Skin Tone Drawer inside LeftPane (keeps all NVL-Win avatar sliders clean & tidy!)
+	;(function()
+	local SubBodyExtra, _ = CreateModeSubCard("__BodyExtraDrawer")
+	CardCCLeft:CreateToggle({
+		Name = "Body Scales & Material Options",
+		Default = false,
+		Callback = function(v)
+			NVL_AnimateSubCardShow(ModeContainers["__BodyExtraDrawer"], v)
+		end,
+	})
+	ModeContainers["__BodyExtraDrawer"].Parent = leftItemsContainer
+
+		local function SetBodyScaleVal(scaleName, val)
+			BodySystemState.Scales = BodySystemState.Scales or { Height = 1, Width = 1, Depth = 1, Head = 1 }
+			if scaleName == "BodyHeightScale" then BodySystemState.Scales.Height = val
+			elseif scaleName == "BodyWidthScale" then BodySystemState.Scales.Width = val
+			elseif scaleName == "BodyDepthScale" then BodySystemState.Scales.Depth = val
+			elseif scaleName == "HeadScale" then BodySystemState.Scales.Head = val
+			end
+			ApplyClientBodyScales()
+		end
+		SubBodyExtra:CreateSlider({ Name = "Body Height", Min = 0.5, Max = 2.0, Default = 1.0, Step = 0.05, ResetValue = 1.0, Callback = function(v) SetBodyScaleVal("BodyHeightScale", v) end })
+		SubBodyExtra:CreateSlider({ Name = "Body Width", Min = 0.5, Max = 2.0, Default = 1.0, Step = 0.05, ResetValue = 1.0, Callback = function(v) SetBodyScaleVal("BodyWidthScale", v) end })
+		SubBodyExtra:CreateSlider({ Name = "Body Depth", Min = 0.5, Max = 2.0, Default = 1.0, Step = 0.05, ResetValue = 1.0, Callback = function(v) SetBodyScaleVal("BodyDepthScale", v) end })
+		SubBodyExtra:CreateSlider({ Name = "Head Scale", Min = 0.5, Max = 2.0, Default = 1.0, Step = 0.05, ResetValue = 1.0, Callback = function(v) SetBodyScaleVal("HeadScale", v) end })
+		SubBodyExtra:CreateDropdown({
+			Name = "Body Preset",
+			Options = { "Default", "Slim / Athletic", "Chibi / Mini", "Tall / Giant", "Buff / Heavy", "Blocky R6-Style" },
+			Default = "Default",
+			Callback = function(opt) ApplyBodyPreset(opt) end,
+		})
+		SubBodyExtra:CreateDropdown({
+			Name = "Body Material",
+			Options = { "SmoothPlastic", "Neon", "ForceField", "Glass", "Metal", "Ice", "Granite", "Foil" },
+			Default = "SmoothPlastic",
+			Callback = function(opt) SetBodyMaterial(opt) end,
+		})
+		SubBodyExtra:CreateColorPicker({
+			Name = "Skin Tone Color",
+			Default = Color3.fromRGB(255, 224, 189),
+			Callback = function(c) SetSkinColor(c) end,
+		})
+		SubBodyExtra:CreateToggle({
+			Name = "Auto-Reapply on Respawn",
+			Default = false,
+			Callback = function(v) BodySystemState.AutoReapply = v end,
+		})
+	end)()
+
+	-- ====================================================================
+	-- RIGHT PANE: WARDROBE & ACCESSORY ADDER (IMAGE 1 — 100% COMPLETE!)
+	-- ====================================================================
+	;(function()
+	local CategorySlots = {
+		["1. Accessories"] = { "Head", "Face", "Neck", "Shoulder", "Front", "Back", "Waist", "Gear" },
+		["2. Clothing"] = { "Classic Shirts", "Classic Pants", "Classic T-Shirts", "Dresses & Skirts", "Bottoms" },
+		["3. Head & Body"] = { "Hair", "Skin", "Classic Heads", "Classic Faces", "Torso", "Arms", "Legs" },
+	}
+	local rightItemsContainer = CardCCRight.Instance:FindFirstChild("Items")
+
+	CardCCRight:CreateToggle({
+		Name = "Wardrobe & Accessory adder",
+		Default = false,
+		Callback = function(v)
+			WardrobeState.Enabled = v
+			if v then
+				SyncWardrobeItems()
+			else
+				ClearWardrobeEquipped()
+			end
+		end,
+	})
+
+	local RefreshMultiSelectUI = nil
+	local SlotDD = nil
+
+	CardCCRight:CreateDropdown({
+		Name = "Mode",
+		Options = { "Freedom", "By id" },
+		Default = "Freedom",
+		Callback = function(opt)
+			WardrobeState.Mode = opt
+			if RefreshMultiSelectUI then RefreshMultiSelectUI() end
+			SyncWardrobeItems()
+		end,
+	})
+
+	local CategoryDD = CardCCRight:CreateDropdown({
+		Name = "Category (1, 2, 3.)",
+		Options = { "1. Accessories", "2. Clothing", "3. Head & Body" },
+		Default = "1. Accessories",
+		Callback = function(cat)
+			WardrobeState.Category = cat
+			local slots = CategorySlots[cat] or { "Head" }
+			WardrobeState.Slot = slots[1]
+			if SlotDD then
+				SlotDD.SetOptions(slots)
+				SlotDD.Set(slots[1])
+			end
+			if RefreshMultiSelectUI then RefreshMultiSelectUI() end
+		end,
+	})
+
+	SlotDD = CardCCRight:CreateDropdown({
+		Name = "Slot",
+		Options = CategorySlots["1. Accessories"],
+		Default = "Head",
+		Callback = function(slot)
+			WardrobeState.Slot = slot
+			if RefreshMultiSelectUI then RefreshMultiSelectUI() end
+		end,
+	})
+
+	-- Custom Native-Styled Multi-Select Dropdown for "Items (Multi-Select)" (Scrollable + Searchable on OverlayGui!)
+	do
+		local msRow = Instance.new("Frame", rightItemsContainer)
+		msRow.Name = "MultiSelect_Items"
+		msRow.Size = UDim2.new(1, 0, 0, 42)
+		msRow.BackgroundTransparency = 1
+		msRow.ZIndex = 10
+
+		local msLabel = Instance.new("TextLabel", msRow)
+		msLabel.Size = UDim2.new(0, 96, 0, 32)
+		msLabel.Position = UDim2.new(0, 12, 0.5, -16)
+		msLabel.BackgroundTransparency = 1
+		msLabel.Font = Enum.Font.GothamMedium
+		msLabel.Text = "Items (Multi)"
+		msLabel.TextColor3 = Color3.fromRGB(235, 236, 242)
+		msLabel.TextSize = 11.5
+		msLabel.TextXAlignment = Enum.TextXAlignment.Left
+		msLabel.ZIndex = 11
+
+		local msBtn = Instance.new("TextButton", msRow)
+		msBtn.Size = UDim2.new(1, -120, 0, 28)
+		msBtn.Position = UDim2.new(0, 108, 0.5, -14)
+		msBtn.BackgroundColor3 = Color3.fromRGB(14, 14, 16)
+		msBtn.BorderSizePixel = 0
+		msBtn.Text = ""
+		msBtn.AutoButtonColor = false
+		msBtn.ZIndex = 11
+		Instance.new("UICorner", msBtn).CornerRadius = UDim.new(0, 6)
+		local msStroke = Instance.new("UIStroke", msBtn)
+		msStroke.Color = Color3.fromRGB(20, 20, 23)
+		msStroke.Thickness = 1
+
+		local msBtnText = Instance.new("TextLabel", msBtn)
+		msBtnText.Size = UDim2.new(1, -28, 1, 0)
+		msBtnText.Position = UDim2.new(0, 10, 0, 0)
+		msBtnText.BackgroundTransparency = 1
+		msBtnText.Font = Enum.Font.GothamMedium
+		msBtnText.Text = "none"
+		msBtnText.TextColor3 = Color3.fromRGB(189, 189, 192)
+		msBtnText.TextSize = 11
+		msBtnText.TextTruncate = Enum.TextTruncate.AtEnd
+		msBtnText.TextXAlignment = Enum.TextXAlignment.Left
+		msBtnText.ZIndex = 12
+
+		local msPlus = Instance.new("TextLabel", msBtn)
+		msPlus.Size = UDim2.new(0, 16, 1, 0)
+		msPlus.Position = UDim2.new(1, -20, 0, 0)
+		msPlus.BackgroundTransparency = 1
+		msPlus.Font = Enum.Font.GothamBold
+		msPlus.Text = "+"
+		msPlus.TextColor3 = Color3.fromRGB(186, 145, 252)
+		msPlus.TextSize = 13
+		msPlus.ZIndex = 12
+
+		local msPopup = Instance.new("Frame", OverlayGui)
+		msPopup.Name = "WardrobeMultiPopup"
+		msPopup.Size = UDim2.new(0, 240, 0, 250)
+		msPopup.BackgroundColor3 = Color3.fromRGB(14, 14, 16)
+		msPopup.BorderSizePixel = 0
+		msPopup.Visible = false
+		msPopup.Active = true
+		msPopup.ZIndex = 260
+		Instance.new("UICorner", msPopup).CornerRadius = UDim.new(0, 6)
+		local pStroke = Instance.new("UIStroke", msPopup)
+		pStroke.Color = Color3.fromRGB(186, 145, 252)
+		pStroke.Thickness = 1
+
+		local msSearch = Instance.new("TextBox", msPopup)
+		msSearch.Size = UDim2.new(1, -12, 0, 24)
+		msSearch.Position = UDim2.new(0, 6, 0, 6)
+		msSearch.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+		msSearch.BorderSizePixel = 0
+		msSearch.Font = Enum.Font.GothamMedium
+		msSearch.PlaceholderText = "Search items in slot..."
+		msSearch.PlaceholderColor3 = Color3.fromRGB(95, 100, 115)
+		msSearch.Text = ""
+		msSearch.TextColor3 = Color3.fromRGB(220, 222, 232)
+		msSearch.TextSize = 10.5
+		msSearch.ClearTextOnFocus = false
+		msSearch.ZIndex = 261
+		Instance.new("UICorner", msSearch).CornerRadius = UDim.new(0, 4)
+
+		local msScroll = Instance.new("ScrollingFrame", msPopup)
+		msScroll.Size = UDim2.new(1, -8, 1, -38)
+		msScroll.Position = UDim2.new(0, 4, 0, 34)
+		msScroll.BackgroundTransparency = 1
+		msScroll.BorderSizePixel = 0
+		msScroll.ScrollBarThickness = 2
+		msScroll.ScrollBarImageColor3 = Color3.fromRGB(186, 145, 252)
+		msScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+		msScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		msScroll.ZIndex = 261
+		local msLayout = Instance.new("UIListLayout", msScroll)
+		msLayout.Padding = UDim.new(0, 2)
+		msLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+		local function GetCurrentWardrobeKey()
+			return WardrobeState.Mode .. "::" .. WardrobeState.Category .. "::" .. WardrobeState.Slot
+		end
+
+		local function RenderMultiSelectOptions()
+			for _, ch in ipairs(msScroll:GetChildren()) do
+				if ch:IsA("TextButton") then ch:Destroy() end
+			end
+			local key = GetCurrentWardrobeKey()
+			local selectedList = WardrobeSaved.selected[key] or {}
+			if #selectedList == 0 then
+				msBtnText.Text = "none"
+			elseif #selectedList == 1 then
+				msBtnText.Text = selectedList[1]
+			else
+				msBtnText.Text = tostring(#selectedList) .. " selected: " .. table.concat(selectedList, ", ")
+			end
+
+			local slotItems = (WardrobeCatalog[WardrobeState.Category] and WardrobeCatalog[WardrobeState.Category][WardrobeState.Slot]) or {}
+			local q = msSearch.Text:lower()
+			for _, it in ipairs(slotItems) do
+				if q == "" or it.name:lower():find(q, 1, true) or tostring(it.id):find(q, 1, true) then
+					local isSel = table.find(selectedList, it.name) ~= nil
+					local optB = Instance.new("TextButton", msScroll)
+					optB.Size = UDim2.new(1, -4, 0, 24)
+					optB.BackgroundColor3 = isSel and Color3.fromRGB(28, 25, 42) or Color3.fromRGB(17, 18, 22)
+					optB.BorderSizePixel = 0
+					optB.Font = Enum.Font.GothamMedium
+					optB.Text = (isSel and "  ✓ " or "    ") .. it.name
+					optB.TextColor3 = isSel and Color3.fromRGB(186, 145, 252) or Color3.fromRGB(190, 192, 202)
+					optB.TextSize = 10.5
+					optB.TextTruncate = Enum.TextTruncate.AtEnd
+					optB.TextXAlignment = Enum.TextXAlignment.Left
+					optB.AutoButtonColor = false
+					optB.ZIndex = 262
+					Instance.new("UICorner", optB).CornerRadius = UDim.new(0, 4)
+
+					optB.MouseButton1Click:Connect(function()
+						local curKey = GetCurrentWardrobeKey()
+						WardrobeSaved.selected[curKey] = WardrobeSaved.selected[curKey] or {}
+						local idx = table.find(WardrobeSaved.selected[curKey], it.name)
+						if idx then
+							table.remove(WardrobeSaved.selected[curKey], idx)
+						else
+							table.insert(WardrobeSaved.selected[curKey], it.name)
+						end
+						SaveWardrobeState()
+						RenderMultiSelectOptions()
+						SyncWardrobeItems()
+					end)
+				end
+			end
+		end
+
+		RefreshMultiSelectUI = RenderMultiSelectOptions
+		msSearch:GetPropertyChangedSignal("Text"):Connect(RenderMultiSelectOptions)
+		RenderMultiSelectOptions()
+
+		msBtn.MouseButton1Click:Connect(function()
+			msPopup.Visible = not msPopup.Visible
+			if msPopup.Visible then
+				NVL_AnimatePopupOpen(msPopup, UDim2.new(0, math.max(220, msBtn.AbsoluteSize.X), 0, 250))
+				msPopup.Position = UDim2.new(0, msBtn.AbsolutePosition.X, 0, msBtn.AbsolutePosition.Y + msBtn.AbsoluteSize.Y + 4)
+				RenderMultiSelectOptions()
+			end
+		end)
+
+		NVL_Connect(UserInputService.InputBegan, function(inp)
+			if msPopup.Visible and inp.UserInputType == Enum.UserInputType.MouseButton1 then
+				local m = UserInputService:GetMouseLocation()
+				local pPos, pSize = msPopup.AbsolutePosition, msPopup.AbsoluteSize
+				local bPos, bSize = msBtn.AbsolutePosition, msBtn.AbsoluteSize
+				local inPopup = (m.X >= pPos.X and m.X <= pPos.X + pSize.X and m.Y >= pPos.Y and m.Y <= pPos.Y + pSize.Y)
+				local inBtn = (m.X >= bPos.X and m.X <= bPos.X + bSize.X and m.Y >= bPos.Y and m.Y <= bPos.Y + bSize.Y)
+				if not inPopup and not inBtn then
+					msPopup.Visible = false
+				end
+			end
+		end)
+	end
+
+	-- Quick View 1. 2. 3. Sub-Container
+	local SubQuickView = PlayersTab:CreateCard({ Title = "QuickView", Side = "right", SubTab = "Self" })
+	for i = #PlayersTab.Cards, 1, -1 do
+		if PlayersTab.Cards[i] == SubQuickView then table.remove(PlayersTab.Cards, i); break end
+	end
+	SubQuickView.Instance.BackgroundColor3 = Color3.fromRGB(12, 12, 13)
+	SubQuickView.Instance.Visible = false
+	for _, ch in ipairs(SubQuickView.Instance:GetChildren()) do
+		if ch.Name == "Header" or ch.Name == "Divider" then ch:Destroy()
+		elseif ch.Name == "Items" then ch.Position = UDim2.new(0, 0, 0, 0) end
+	end
+
+	CardCCRight:CreateToggle({
+		Name = "Add Dropdown 1. 2. 3. (Quick View)",
+		Default = false,
+		Callback = function(v)
+			NVL_AnimateSubCardShow(SubQuickView.Instance, v)
+		end,
+	})
+	SubQuickView.Instance.Parent = rightItemsContainer
+
+	SubQuickView:CreateDropdown({
+		Name = "1. Accessories",
+		Options = CategorySlots["1. Accessories"],
+		Default = "Head",
+		Callback = function(slot)
+			WardrobeState.Category = "1. Accessories"
+			WardrobeState.Slot = slot
+			CategoryDD.Set("1. Accessories")
+			SlotDD.SetOptions(CategorySlots["1. Accessories"])
+			SlotDD.Set(slot)
+			RefreshMultiSelectUI()
+		end,
+	})
+	SubQuickView:CreateDropdown({
+		Name = "2. Clothing",
+		Options = CategorySlots["2. Clothing"],
+		Default = "Classic Shirts",
+		Callback = function(slot)
+			WardrobeState.Category = "2. Clothing"
+			WardrobeState.Slot = slot
+			CategoryDD.Set("2. Clothing")
+			SlotDD.SetOptions(CategorySlots["2. Clothing"])
+			SlotDD.Set(slot)
+			RefreshMultiSelectUI()
+		end,
+	})
+	SubQuickView:CreateDropdown({
+		Name = "3. Head & Body",
+		Options = CategorySlots["3. Head & Body"],
+		Default = "Hair",
+		Callback = function(slot)
+			WardrobeState.Category = "3. Head & Body"
+			WardrobeState.Slot = slot
+			CategoryDD.Set("3. Head & Body")
+			SlotDD.SetOptions(CategorySlots["3. Head & Body"])
+			SlotDD.Set(slot)
+			RefreshMultiSelectUI()
+		end,
+	})
+
+	CardCCRight:CreateInput({
+		Placeholder = "Asset ID / Template ID (CSV supported)",
+		Callback = function(txt) WardrobeState.CustomIdInput = txt end,
+	})
+
+	CardCCRight:CreateInput({
+		Placeholder = "Custom Item Name (Auto-fetches if empty)",
+		Callback = function(txt) WardrobeState.CustomNameInput = txt end,
+	})
+
+	CardCCRight:CreateButton({
+		Name = "Add ID to Current Slot",
+		Callback = function()
+			local raw = tostring(WardrobeState.CustomIdInput or "")
+			local ids = {}
+			for n in raw:gmatch("%d+") do table.insert(ids, n) end
+			if #ids == 0 then
+				MemoryUI:Notify({ Title = "Wardrobe", Content = "Please enter an Asset ID first!", Duration = 2.5 })
+				return
+			end
+			local combinedId = table.concat(ids, ",")
+			local itemName = tostring(WardrobeState.CustomNameInput or ""):match("^%s*(.-)%s*$")
+			if not itemName or itemName == "" then
+				local okI, info = pcall(function() return MarketplaceService:GetProductInfo(tonumber(ids[1])) end)
+				itemName = (okI and info and info.Name and info.Name ~= "" and info.Name) or ("Custom " .. ids[1])
+			end
+			local slotList = WardrobeCatalog[WardrobeState.Category] and WardrobeCatalog[WardrobeState.Category][WardrobeState.Slot]
+			if not slotList then return end
+			table.insert(slotList, { name = itemName, id = combinedId })
+			WardrobeSaved.custom[WardrobeState.Category .. "::" .. WardrobeState.Slot .. "::" .. itemName] = combinedId
+
+			local curKey = WardrobeState.Mode .. "::" .. WardrobeState.Category .. "::" .. WardrobeState.Slot
+			WardrobeSaved.selected[curKey] = WardrobeSaved.selected[curKey] or {}
+			if not table.find(WardrobeSaved.selected[curKey], itemName) then
+				table.insert(WardrobeSaved.selected[curKey], itemName)
+			end
+			SaveWardrobeState()
+			RefreshMultiSelectUI()
+			if WardrobeState.Enabled then SyncWardrobeItems() end
+			MemoryUI:Notify({ Title = "Wardrobe", Content = "Added to " .. WardrobeState.Slot .. ": " .. itemName, Duration = 2.5 })
+		end,
+	})
+
+	CardCCRight:CreateButton({
+		Name = "Delete Selected ID",
+		Callback = function()
+			local curKey = WardrobeState.Mode .. "::" .. WardrobeState.Category .. "::" .. WardrobeState.Slot
+			local sel = WardrobeSaved.selected[curKey] or {}
+			if #sel == 0 then
+				MemoryUI:Notify({ Title = "Wardrobe", Content = "No selected items in " .. WardrobeState.Slot, Duration = 2 })
+				return
+			end
+			local slotList = WardrobeCatalog[WardrobeState.Category][WardrobeState.Slot]
+			local removed = 0
+			for _, sName in ipairs(sel) do
+				local cKey = WardrobeState.Category .. "::" .. WardrobeState.Slot .. "::" .. sName
+				if WardrobeSaved.custom[cKey] then
+					WardrobeSaved.custom[cKey] = nil
+					removed = removed + 1
+					for idx = #slotList, 1, -1 do
+						if slotList[idx].name == sName then table.remove(slotList, idx); break end
+					end
+				end
+			end
+			WardrobeSaved.selected[curKey] = {}
+			SaveWardrobeState()
+			RefreshMultiSelectUI()
+			SyncWardrobeItems()
+			MemoryUI:Notify({
+				Title = "Wardrobe",
+				Content = removed > 0 and ("Deleted " .. removed .. " custom item(s)") or "Deselected built-in item(s)",
+				Duration = 2,
+			})
+		end,
+	})
+
+	CardCCRight:CreateButton({
+		Name = "Equip / Synchronize All",
+		Callback = function()
+			WardrobeState.Enabled = true
+			SyncWardrobeItems()
+			MemoryUI:Notify({ Title = "Wardrobe", Content = "Synchronized all active wardrobe slots!", Duration = 2 })
+		end,
+	})
+
+	CreateHorizontalBtnRow(rightItemsContainer, {
+		{
+			Text = "Clear Current Slot",
+			Callback = function()
+				local curKey = WardrobeState.Mode .. "::" .. WardrobeState.Category .. "::" .. WardrobeState.Slot
+				WardrobeSaved.selected[curKey] = {}
+				SaveWardrobeState()
+				RefreshMultiSelectUI()
+				SyncWardrobeItems()
+				MemoryUI:Notify({ Title = "Wardrobe", Content = "Cleared " .. WardrobeState.Slot, Duration = 2 })
+			end,
+		},
+		{
+			Text = "Clear All Categories",
+			Danger = true,
+			Callback = function()
+				local prefix = WardrobeState.Mode .. "::"
+				for k, _ in pairs(WardrobeSaved.selected) do
+					if k:sub(1, #prefix) == prefix then
+						WardrobeSaved.selected[k] = {}
+					end
+				end
+				SaveWardrobeState()
+				RefreshMultiSelectUI()
+				ClearWardrobeEquipped()
+				MemoryUI:Notify({ Title = "Wardrobe", Content = "Cleared all wardrobe items!", Duration = 2 })
+			end,
+		},
+	})
+	end)()
+end)()
 
 -- ========================================================================
 -- Movement Engine (New Method - CFrame / Velocity Speed & Fly, Bhop, Noclip)
@@ -4160,6 +11940,28 @@ NVL_Connect(RunService.RenderStepped, function(dt)
 	MovementState._wasFlying = true
 	hum.PlatformStand = true
 	hrp.AssemblyAngularVelocity = Vector3.zero
+
+	-- Play Fall animation when standing still in Flight; stop immediately when moving
+	if hum.MoveDirection.Magnitude <= 0.05 then
+		local trk = getgenv()._NVL_FlyFallTrack
+		if not trk or not trk.IsPlaying then
+			pcall(function()
+				local animator = hum:FindFirstChildOfClass("Animator") or hum
+				local animate = char:FindFirstChild("Animate")
+				local fallFolder = animate and animate:FindFirstChild("fall")
+				local fallAnim = fallFolder and fallFolder:FindFirstChildOfClass("Animation")
+				local animObj = Instance.new("Animation")
+				animObj.AnimationId = (fallAnim and fallAnim.AnimationId ~= "" and fallAnim.AnimationId) or "rbxassetid://507767968"
+				local newTrk = animator:LoadAnimation(animObj)
+				newTrk.Priority = Enum.AnimationPriority.Action
+				newTrk.Looped = true
+				newTrk:Play(0.1)
+				getgenv()._NVL_FlyFallTrack = newTrk
+			end)
+		end
+	elseif getgenv()._NVL_FlyFallTrack and getgenv()._NVL_FlyFallTrack.IsPlaying then
+		pcall(function() getgenv()._NVL_FlyFallTrack:Stop(0.1) end)
+	end
 
 	if not MovementState._lockedFlyY then
 		MovementState._lockedFlyY = hrp.Position.Y
@@ -4373,8 +12175,16 @@ CardFlight:CreateToggle({
 	Callback = function(v)
 		MovementState.FlyEnabled = v
 		local char = lp.Character
-		if not v and char then
-			local hum = char:FindFirstChildOfClass("Humanoid")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if v and hum then
+			for _, trk in ipairs(hum:GetPlayingAnimationTracks()) do
+				pcall(function() trk:Stop(0.05) end)
+			end
+		elseif not v and char then
+			if getgenv()._NVL_FlyFallTrack then
+				pcall(function() getgenv()._NVL_FlyFallTrack:Stop(0.1) end)
+				getgenv()._NVL_FlyFallTrack = nil
+			end
 			if hum then
 				hum.PlatformStand = false
 				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
@@ -5241,6 +13051,11 @@ NVL_Connect(RunService.Heartbeat, function()
 		desyncCF = hrp.CFrame + offset
 	end
 
+	-- Ultra-slow micro-spin to prevent Roblox network/physics sleeping when AFK during any Desync
+	pcall(function()
+		hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(0.08), 0)
+	end)
+
 	if DesyncState.Visualize then
 		UpdateGhostClone(desyncCF)
 	else
@@ -5300,23 +13115,35 @@ NVL_Connect(RunService.Heartbeat, function()
 end)
 
 -- ========================================================================
--- Server Manager Engine (Instant Rejoin & Server Hop)
+-- Server Manager Engine (Safe Rejoin & Server Hop - Zero Teleport Crash)
 -- ========================================================================
-local TeleportService = cloneref and cloneref(game:GetService("TeleportService")) or game:GetService("TeleportService")
 local HttpService = cloneref and cloneref(game:GetService("HttpService")) or game:GetService("HttpService")
 
 local function RejoinServer()
 	MemoryUI:Notify({ Title = "Server", Content = "Rejoining current server...", Duration = 3 })
-	if #Players:GetPlayers() <= 1 then
-		TeleportService:Teleport(game.PlaceId, lp)
-	else
-		TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp)
-	end
+	task.spawn(function()
+		task.wait(0.15)
+		local ts = game:GetService("TeleportService")
+		local realPlr = game:GetService("Players").LocalPlayer
+		if not ts or not realPlr then return end
+		local ok = pcall(function()
+			if #Players:GetPlayers() <= 1 or not game.JobId or game.JobId == "" then
+				ts:Teleport(game.PlaceId, realPlr)
+			else
+				ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, realPlr)
+			end
+		end)
+		if not ok then
+			pcall(function() ts:Teleport(game.PlaceId, realPlr) end)
+		end
+	end)
 end
 
 local function ServerHop()
 	MemoryUI:Notify({ Title = "Server Hop", Content = "Searching for active public server...", Duration = 3 })
 	task.spawn(function()
+		local ts = game:GetService("TeleportService")
+		local realPlr = game:GetService("Players").LocalPlayer
 		local ok, res = pcall(function()
 			local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100"
 			local body = game:HttpGet(url)
@@ -5326,13 +13153,13 @@ local function ServerHop()
 			for _, srv in ipairs(res.data) do
 				if srv.id ~= game.JobId and srv.playing and srv.maxPlayers and srv.playing < srv.maxPlayers then
 					MemoryUI:Notify({ Title = "Server Hop", Content = "Teleporting to server " .. tostring(srv.id):sub(1, 8) .. "...", Duration = 3 })
-					TeleportService:TeleportToPlaceInstance(game.PlaceId, srv.id, lp)
+					pcall(function() ts:TeleportToPlaceInstance(game.PlaceId, srv.id, realPlr) end)
 					return
 				end
 			end
 		end
 		MemoryUI:Notify({ Title = "Server Hop", Content = "No active alternative server found, reconnecting...", Duration = 3 })
-		TeleportService:Teleport(game.PlaceId, lp)
+		pcall(function() ts:Teleport(game.PlaceId, realPlr) end)
 	end)
 end
 
@@ -6421,6 +14248,7 @@ AppearanceCard:CreateToggle({
 })
 end
 
+;(function()
 local ConfigCard = ConfigTab:CreateCard({
 	Title = "Config Manager",
 	Side = "right",
@@ -6507,6 +14335,7 @@ ConfigCard:CreateButton({
 })
 
 -- Auto-Load Config if set
+end)()
 end
 task.spawn(function()
 	task.wait(0.5)
