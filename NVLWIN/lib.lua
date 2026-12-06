@@ -2295,7 +2295,7 @@ function MemoryUI:CreateWindow(config)
 	local BrandHeader = Create("Frame", {
 		Name = "BrandHeader",
 		Parent = Sidebar,
-		Size = UDim2.new(1, 0, 0, 68),
+		Size = UDim2.new(1, 0, 0, 74),
 		BackgroundTransparency = 1,
 		ZIndex = 4,
 	})
@@ -2308,8 +2308,8 @@ function MemoryUI:CreateWindow(config)
 	local CrownLogo = Create("ImageLabel", {
 		Name = "CrownLogo",
 		Parent = BrandHeader,
-		Size = UDim2.new(0, 28, 0, 24),
-		Position = UDim2.new(0, 16, 0.5, -12),
+		Size = UDim2.new(0, 42, 0, 34),
+		Position = UDim2.new(0, 14, 0.5, -17),
 		BackgroundTransparency = 1,
 		Image = crownAsset,
 		ScaleType = Enum.ScaleType.Fit,
@@ -2319,8 +2319,8 @@ function MemoryUI:CreateWindow(config)
 	local TitleLabel = Create("TextLabel", {
 		Name = "Title",
 		Parent = BrandHeader,
-		Size = UDim2.new(1, -60, 0, 18),
-		Position = UDim2.new(0, 52, 0.5, -15),
+		Size = UDim2.new(1, -74, 0, 18),
+		Position = UDim2.new(0, 66, 0.5, -15),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamBold,
 		Text = title,
@@ -2348,8 +2348,8 @@ function MemoryUI:CreateWindow(config)
 	local SubtitleLabel = Create("TextLabel", {
 		Name = "SubTitle",
 		Parent = BrandHeader,
-		Size = UDim2.new(1, -58, 0, 14),
-		Position = UDim2.new(0, 52, 0.5, 3),
+		Size = UDim2.new(1, -74, 0, 14),
+		Position = UDim2.new(0, 66, 0.5, 3),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamMedium,
 		Text = resolvedPlaceName,
@@ -2364,8 +2364,8 @@ function MemoryUI:CreateWindow(config)
 	local NavHolder = Create("ScrollingFrame", {
 		Name = "NavHolder",
 		Parent = Sidebar,
-		Size = UDim2.new(1, 0, 1, -125),
-		Position = UDim2.new(0, 0, 0, 75),
+		Size = UDim2.new(1, 0, 1, -130),
+		Position = UDim2.new(0, 0, 0, 80),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 0,
@@ -3751,6 +3751,7 @@ function MemoryUI:CreateWindow(config)
 				local dropName = dropdownConfig.Name or "Dropdown"
 				local options = dropdownConfig.Options or {}
 				local defaultOpt = dropdownConfig.Default or options[1] or ""
+				local maxVisible = dropdownConfig.MaxVisible or 6
 				local callback = dropdownConfig.Callback or function() end
 
 				local selected = defaultOpt
@@ -3819,7 +3820,7 @@ function MemoryUI:CreateWindow(config)
 				local ListBox = Create("Frame", {
 					Name = "ListBox",
 					Parent = ScreenGui,
-					Size = UDim2.new(0, Button.AbsoluteSize.X, 0, math.min(math.max(#options, 1), 6) * 26 + 8),
+					Size = UDim2.new(0, Button.AbsoluteSize.X, 0, math.min(math.max(#options, 1), maxVisible) * 26 + 8),
 					BackgroundColor3 = Color3.fromRGB(15, 16, 19),
 					BorderSizePixel = 0,
 					Active = true,
@@ -3884,7 +3885,7 @@ function MemoryUI:CreateWindow(config)
 					MemoryUI:CloseActiveDropdown()
 					isOpen = true
 					dropAnimToken = dropAnimToken + 1
-					local targetH = math.min(math.max(#options, 1), 6) * 26 + 8
+					local targetH = math.min(math.max(#options, 1), maxVisible) * 26 + 8
 					ListBox.Size = UDim2.new(0, Button.AbsoluteSize.X, 0, 0)
 					ListBox.Position = UDim2.new(0, Button.AbsolutePosition.X, 0, Button.AbsolutePosition.Y + Button.AbsoluteSize.Y + 4)
 					ListBox.Visible = true

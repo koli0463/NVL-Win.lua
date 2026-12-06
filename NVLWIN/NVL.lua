@@ -16271,6 +16271,7 @@ do
 		end
 	end)
 
+	;(function()
 	local file_plus_save_btn = Instance.new("TextButton")
 	file_plus_save_btn.Name = "FilePlusSaveBtn"
 	file_plus_save_btn.Size = UDim2.new(0.5, -2, 1, 0)
@@ -16331,6 +16332,7 @@ do
 			library:notification({ text = "⚠ Failed to save current skin to File++!", time = 3 })
 		end
 	end)
+	end)()
 	end
 
 	do
@@ -16377,6 +16379,7 @@ do
 		library:notification({ text = "Refreshed File++: " .. tostring(#list) .. " models", time = 2 })
 	end)
 
+	;(function()
 	local file_plus_del_btn = Instance.new("TextButton")
 	file_plus_del_btn.Name = "FilePlusDelBtn"
 	file_plus_del_btn.Size = UDim2.new(0.5, -2, 1, 0)
@@ -16435,6 +16438,7 @@ do
 		file_plus_dropdown.set(updated[1] or "")
 		library:notification({ text = "🗑 Deleted " .. tostring(count) .. " model(s) from File++!", time = 3 })
 	end)
+	end)()
 	end
 	end
 

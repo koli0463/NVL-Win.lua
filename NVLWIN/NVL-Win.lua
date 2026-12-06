@@ -182,11 +182,11 @@ local PlayersTab = Window:CreateTab({
 	SubTabs = { "Enemies", "Teammates", "Self" },
 })
 
--- 2.2 World Tab
+-- 2.2 World Tab (Single Unified Tab Window)
 local WorldTab = Window:CreateTab({
 	Name = "World",
 	Icon = MemoryAssets.Icons.world_2_fill or "",
-	SubTabs = { "Ambience", "Effects" },
+	SubTabs = {},
 })
 
 -- 2.3 View Tab
@@ -1820,12 +1820,33 @@ local VisualsState = {
 	-- Self Effects
 	SelfTrail = false,
 	SelfTrailColor = Color3.fromRGB(186, 145, 252),
+	SelfTrailLifetime = 0.55,
+	SelfTrailWidth = 2.4,
+	SelfTrailStyle = "Torso Ribbon",
+	SelfTrailRainbow = false,
 	SelfStepRings = false,
 	SelfStepColor = Color3.fromRGB(186, 145, 252),
+	SelfStepSize = 4.2,
+	SelfStepRainbow = false,
 	SelfAura = false,
 	SelfAuraEffect = "None",
 	SelfAuraColor = Color3.fromRGB(186, 145, 252),
 	SelfAuraSize = 3,
+	SelfAuraRate = 35,
+	SelfAuraRainbow = false,
+	SelfHighlight = false,
+	SelfHighlightFillColor = Color3.fromRGB(186, 145, 252),
+	SelfHighlightOutlineColor = Color3.fromRGB(255, 255, 255),
+	SelfHighlightTransparency = 0.55,
+	SelfHighlightPulse = false,
+	SelfLight = false,
+	SelfLightColor = Color3.fromRGB(186, 145, 252),
+	SelfLightBrightness = 2,
+	SelfLightRange = 14,
+	SelfJumpBurst = false,
+	SelfJumpBurstColor = Color3.fromRGB(186, 145, 252),
+	SelfMaterialEnabled = false,
+	SelfMaterialType = "ForceField",
 
 	-- Chams & Highlights
 	Chams = true,
@@ -2303,45 +2324,76 @@ NVL_Connect(RunService.RenderStepped, function()
 end)
 
 -- ========================================================================
--- Self Effects Engine (Local Player Trails & Footstep Pulse Rings)
+-- Self Effects Engine (Local Player Trails, Aura, Highlight, Light, Material & Bursts)
 -- ========================================================================
-local ActiveSelfTrail = nil
+local ActiveSelfTrails = {}
 local ActiveSelfAttachments = {}
-local function UpdateSelfTrail()
-	if ActiveSelfTrail then
-		pcall(function() ActiveSelfTrail:Destroy() end)
-		ActiveSelfTrail = nil
+local function ClearSelfTrails()
+	for _, tr in ipairs(ActiveSelfTrails) do
+		pcall(function() tr:Destroy() end)
 	end
+	table.clear(ActiveSelfTrails)
 	for _, att in ipairs(ActiveSelfAttachments) do
 		pcall(function() att:Destroy() end)
 	end
-	ActiveSelfAttachments = {}
+	table.clear(ActiveSelfAttachments)
+end
 
-	if not VisualsState.SelfTrail then return end
-	local char = lp.Character
-	local hrp = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso"))
-	if not hrp then return end
-
-	local att0 = Instance.new("Attachment", hrp)
-	att0.Position = Vector3.new(0, 1.2, 0)
-	local att1 = Instance.new("Attachment", hrp)
-	att1.Position = Vector3.new(0, -1.2, 0)
+local function CreateTrailOnPart(part, offsetA, offsetB, lifetime, color)
+	if not part then return end
+	local att0 = Instance.new("Attachment")
+	att0.Name = "NVL_TrailAtt0"
+	att0.Position = offsetA
+	att0.Parent = part
+	local att1 = Instance.new("Attachment")
+	att1.Name = "NVL_TrailAtt1"
+	att1.Position = offsetB
+	att1.Parent = part
 	table.insert(ActiveSelfAttachments, att0)
 	table.insert(ActiveSelfAttachments, att1)
 
 	local trail = Instance.new("Trail")
+	trail.Name = "NVL_SelfTrail"
 	trail.Attachment0 = att0
 	trail.Attachment1 = att1
-	trail.Lifetime = 0.55
-	trail.MinLength = 0.1
+	trail.Lifetime = lifetime
+	trail.MinLength = 0.08
 	trail.FaceCamera = true
-	trail.Color = ColorSequence.new(VisualsState.SelfTrailColor)
+	trail.LightEmission = 0.75
+	trail.Color = ColorSequence.new(color)
 	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(0, 0.15),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	trail.Parent = hrp
-	ActiveSelfTrail = trail
+	trail.Parent = part
+	table.insert(ActiveSelfTrails, trail)
+end
+
+local function UpdateSelfTrail()
+	ClearSelfTrails()
+	if not VisualsState.SelfTrail then return end
+	local char = lp.Character
+	if not char then return end
+
+	local lifetime = math.clamp(VisualsState.SelfTrailLifetime or 0.55, 0.15, 2.5)
+	local halfW = math.clamp((VisualsState.SelfTrailWidth or 2.4) * 0.5, 0.2, 3.0)
+	local style = VisualsState.SelfTrailStyle or "Torso Ribbon"
+	local col = VisualsState.SelfTrailColor
+
+	if style == "Dual Hands" then
+		local rHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+		local lHand = char:FindFirstChild("LeftHand") or char:FindFirstChild("Left Arm")
+		CreateTrailOnPart(rHand, Vector3.new(0, halfW * 0.35, 0), Vector3.new(0, -halfW * 0.35, 0), lifetime, col)
+		CreateTrailOnPart(lHand, Vector3.new(0, halfW * 0.35, 0), Vector3.new(0, -halfW * 0.35, 0), lifetime, col)
+	elseif style == "Feet Spark" then
+		local rFoot = char:FindFirstChild("RightFoot") or char:FindFirstChild("Right Leg")
+		local lFoot = char:FindFirstChild("LeftFoot") or char:FindFirstChild("Left Leg")
+		CreateTrailOnPart(rFoot, Vector3.new(0, 0.18, 0), Vector3.new(0, -0.18, 0), lifetime, col)
+		CreateTrailOnPart(lFoot, Vector3.new(0, 0.18, 0), Vector3.new(0, -0.18, 0), lifetime, col)
+	else
+		local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+		CreateTrailOnPart(hrp, Vector3.new(0, halfW, 0), Vector3.new(0, -halfW, 0), lifetime, col)
+	end
 end
 
 -- ========================================================================
@@ -2476,24 +2528,238 @@ local function UpdateSelfAura()
 		emitter.Color = ColorSequence.new(auraCol)
 		emitter.LightEmission = 1
 		emitter.LightInfluence = 0
-		emitter.Rate = 50
+		emitter.Rate = VisualsState.SelfAuraRate or 50
 		emitter.Lifetime = NumberRange.new(0.4, 0.8)
 		emitter.Speed = NumberRange.new(-5, -2)
 		emitter.SpreadAngle = Vector2.new(360, 360)
 		emitter.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 1.2 * szMul), NumberSequenceKeypoint.new(1, 0.1)})
 		emitter.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 0.8)})
+	elseif effect == "Nebula Swirl" then
+		emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		emitter.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, auraCol), ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 70, 220))})
+		emitter.LightEmission = 1
+		emitter.LightInfluence = 0
+		emitter.Rate = VisualsState.SelfAuraRate or 35
+		emitter.Lifetime = NumberRange.new(0.9, 1.5)
+		emitter.Speed = NumberRange.new(1.5, 4)
+		emitter.SpreadAngle = Vector2.new(360, 360)
+		emitter.Acceleration = Vector3.new(0, 1.5, 0)
+		emitter.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.15 * szMul), NumberSequenceKeypoint.new(0.5, 0.75 * szMul), NumberSequenceKeypoint.new(1, 0)})
+		emitter.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1)})
+	elseif effect == "Sakura Orbit" then
+		emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		emitter.Color = ColorSequence.new(Color3.fromRGB(255, 175, 205))
+		emitter.LightEmission = 0.65
+		emitter.LightInfluence = 0
+		emitter.Rate = VisualsState.SelfAuraRate or 28
+		emitter.Lifetime = NumberRange.new(1.2, 2.0)
+		emitter.Speed = NumberRange.new(1, 3)
+		emitter.SpreadAngle = Vector2.new(180, 180)
+		emitter.Acceleration = Vector3.new(1.5, -2, 1.5)
+		emitter.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.35 * szMul), NumberSequenceKeypoint.new(1, 0.1)})
+		emitter.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1)})
+	elseif effect == "Frost Crystal" then
+		emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		emitter.Color = ColorSequence.new(Color3.fromRGB(165, 235, 255))
+		emitter.LightEmission = 0.9
+		emitter.LightInfluence = 0
+		emitter.Rate = VisualsState.SelfAuraRate or 32
+		emitter.Lifetime = NumberRange.new(0.6, 1.2)
+		emitter.Speed = NumberRange.new(2, 5)
+		emitter.SpreadAngle = Vector2.new(180, 180)
+		emitter.Acceleration = Vector3.new(0, -3, 0)
+		emitter.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.5 * szMul), NumberSequenceKeypoint.new(1, 0)})
+		emitter.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1)})
+	elseif effect == "Void Lightning" then
+		emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		emitter.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(190, 120, 255)), ColorSequenceKeypoint.new(1, Color3.fromRGB(40, 15, 80))})
+		emitter.LightEmission = 1
+		emitter.LightInfluence = 0
+		emitter.Rate = VisualsState.SelfAuraRate or 55
+		emitter.Lifetime = NumberRange.new(0.2, 0.5)
+		emitter.Speed = NumberRange.new(6, 12)
+		emitter.SpreadAngle = Vector2.new(180, 180)
+		emitter.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.6 * szMul), NumberSequenceKeypoint.new(1, 0)})
+		emitter.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1)})
+	elseif effect == "Golden Ember" then
+		emitter.Texture = "rbxasset://textures/particles/fire_main.dds"
+		emitter.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 210, 90)), ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 100, 20))})
+		emitter.LightEmission = 1
+		emitter.LightInfluence = 0
+		emitter.Rate = VisualsState.SelfAuraRate or 35
+		emitter.Lifetime = NumberRange.new(0.7, 1.3)
+		emitter.Speed = NumberRange.new(1.5, 4)
+		emitter.SpreadAngle = Vector2.new(60, 60)
+		emitter.Acceleration = Vector3.new(0, 4, 0)
+		emitter.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.45 * szMul), NumberSequenceKeypoint.new(1, 0)})
+		emitter.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1)})
+	else
+		emitter.Rate = VisualsState.SelfAuraRate or emitter.Rate
 	end
 end
 
-lp.CharacterAdded:Connect(function()
-	task.delay(0.3, function()
-		if VisualsState.SelfTrail then
-			UpdateSelfTrail()
+-- Self Glow Highlight
+local ActiveSelfHighlight = nil
+local function UpdateSelfHighlight()
+	if ActiveSelfHighlight and ActiveSelfHighlight.Parent then
+		pcall(function() ActiveSelfHighlight:Destroy() end)
+	end
+	ActiveSelfHighlight = nil
+
+	local char = lp.Character
+	if not VisualsState.SelfHighlight or not char then return end
+
+	local hl = char:FindFirstChild("NVL_SelfHighlight") or Instance.new("Highlight")
+	hl.Name = "NVL_SelfHighlight"
+	hl.Adornee = char
+	hl.FillColor = VisualsState.SelfHighlightFillColor
+	hl.OutlineColor = VisualsState.SelfHighlightOutlineColor
+	hl.FillTransparency = math.clamp(VisualsState.SelfHighlightTransparency or 0.55, 0, 1)
+	hl.OutlineTransparency = 0.1
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.Parent = char
+	ActiveSelfHighlight = hl
+end
+
+-- Self PointLight Under-Glow
+local ActiveSelfLight = nil
+local function UpdateSelfLight()
+	if ActiveSelfLight and ActiveSelfLight.Parent then
+		pcall(function() ActiveSelfLight:Destroy() end)
+	end
+	ActiveSelfLight = nil
+
+	local char = lp.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not VisualsState.SelfLight or not hrp then return end
+
+	local pl = hrp:FindFirstChild("NVL_SelfLight") or Instance.new("PointLight")
+	pl.Name = "NVL_SelfLight"
+	pl.Color = VisualsState.SelfLightColor
+	pl.Brightness = math.clamp(VisualsState.SelfLightBrightness or 2, 0.2, 8)
+	pl.Range = math.clamp(VisualsState.SelfLightRange or 14, 4, 40)
+	pl.Shadows = false
+	pl.Parent = hrp
+	ActiveSelfLight = pl
+end
+
+-- Self Material Overlay (Strictly preserves Tool & RightGrip)
+local SavedSelfMaterials = {}
+local function RestoreSelfMaterials()
+	for part, origMat in pairs(SavedSelfMaterials) do
+		if part and part.Parent then
+			pcall(function() part.Material = origMat end)
 		end
-		if VisualsState.SelfAura then
-			UpdateSelfAura()
+	end
+	table.clear(SavedSelfMaterials)
+end
+
+local function UpdateSelfMaterial()
+	local char = lp.Character
+	if not VisualsState.SelfMaterialEnabled or not char then
+		RestoreSelfMaterials()
+		return
+	end
+	local matEnum = Enum.Material[VisualsState.SelfMaterialType or "ForceField"] or Enum.Material.ForceField
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" and not desc:FindFirstAncestorOfClass("Tool") then
+			if SavedSelfMaterials[desc] == nil then
+				SavedSelfMaterials[desc] = desc.Material
+			end
+			pcall(function() desc.Material = matEnum end)
+		end
+	end
+end
+
+-- Jump / Land Shockwave Burst (Event-Driven)
+local SelfBurstConn = nil
+local function SpawnShockwaveRing(pos, color, maxScale)
+	task.spawn(function()
+		local ring = Instance.new("Part")
+		ring.Name = "NVL_ShockwaveRing"
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Size = Vector3.new(0.05, 1.2, 1.2)
+		ring.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Material = Enum.Material.Neon
+		ring.Color = color
+		ring.Transparency = 0.15
+		ring.CanCollide = false
+		ring.Anchored = true
+		ring.CastShadow = false
+		ring.Parent = Workspace
+
+		local tw = TweenService:Create(ring, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(0.05, maxScale, maxScale),
+			Transparency = 1,
+		})
+		tw:Play()
+		tw.Completed:Connect(function()
+			ring:Destroy()
+		end)
+	end)
+end
+
+local function BindSelfJumpBurst(char)
+	if SelfBurstConn then
+		pcall(function() SelfBurstConn:Disconnect() end)
+		SelfBurstConn = nil
+	end
+	if not char then return end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hum or not hrp then return end
+
+	SelfBurstConn = hum.StateChanged:Connect(function(_, newState)
+		if not VisualsState.SelfJumpBurst then return end
+		if newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Landed then
+			SpawnShockwaveRing(hrp.Position - Vector3.new(0, 2.7, 0), VisualsState.SelfJumpBurstColor, 6.5)
 		end
 	end)
+end
+if lp.Character then BindSelfJumpBurst(lp.Character) end
+
+lp.CharacterAdded:Connect(function(newChar)
+	table.clear(SavedSelfMaterials)
+	task.delay(0.35, function()
+		if VisualsState.SelfTrail then UpdateSelfTrail() end
+		if VisualsState.SelfAura then UpdateSelfAura() end
+		if VisualsState.SelfHighlight then UpdateSelfHighlight() end
+		if VisualsState.SelfLight then UpdateSelfLight() end
+		if VisualsState.SelfMaterialEnabled then UpdateSelfMaterial() end
+		BindSelfJumpBurst(newChar)
+	end)
+end)
+
+-- Consolidated Throttled Rainbow Updater for Self Effects (Zero FPS Impact)
+local lastSelfRainbowTick = 0
+NVL_Connect(RunService.Heartbeat, function()
+	if not (VisualsState.SelfTrailRainbow or VisualsState.SelfStepRainbow or VisualsState.SelfAuraRainbow or VisualsState.SelfHighlightPulse) then
+		return
+	end
+	local now = tick()
+	if now - lastSelfRainbowTick < 0.05 then return end
+	lastSelfRainbowTick = now
+
+	local hue = (now * 0.35) % 1
+	local col = Color3.fromHSV(hue, 0.78, 1)
+
+	if VisualsState.SelfTrailRainbow and VisualsState.SelfTrail then
+		VisualsState.SelfTrailColor = col
+		local seq = ColorSequence.new(col)
+		for _, tr in ipairs(ActiveSelfTrails) do
+			if tr and tr.Parent then tr.Color = seq end
+		end
+	end
+	if VisualsState.SelfStepRainbow and VisualsState.SelfStepRings then
+		VisualsState.SelfStepColor = col
+	end
+	if VisualsState.SelfAuraRainbow and VisualsState.SelfAura and SelfAuraEmitter and SelfAuraEmitter.Parent then
+		VisualsState.SelfAuraColor = col
+		SelfAuraEmitter.Color = ColorSequence.new(col)
+	end
+	if VisualsState.SelfHighlightPulse and VisualsState.SelfHighlight and ActiveSelfHighlight and ActiveSelfHighlight.Parent then
+		ActiveSelfHighlight.FillColor = col
+	end
 end)
 
 local lastStepPulse = 0
@@ -2521,8 +2787,9 @@ NVL_Connect(RunService.Heartbeat, function()
 				ring.CastShadow = false
 				ring.Parent = Workspace
 
+				local ringSize = math.clamp(VisualsState.SelfStepSize or 4.2, 1.5, 10)
 				local tw = TweenService:Create(ring, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					Size = Vector3.new(0.04, 4.2, 4.2),
+					Size = Vector3.new(0.04, ringSize, ringSize),
 					Transparency = 1,
 				})
 				tw:Play()
@@ -2812,6 +3079,32 @@ local CardSelfEffects = PlayersTab:CreateCard({
 	Icon = MemoryAssets.Icons.dots_2 or "",
 	SubTab = "Self",
 })
+
+-- Lock CardSelfEffects height to 236px with internal ScrollingFrame (matches CardEmote, zero overlap)
+local selfEffectsItemsFrame = CardSelfEffects.Instance:FindFirstChild("Items")
+if selfEffectsItemsFrame then
+	CardSelfEffects.Instance.AutomaticSize = Enum.AutomaticSize.None
+	CardSelfEffects.Instance.ClipsDescendants = true
+	CardSelfEffects.Instance.Size = UDim2.new(1, 0, 0, 236)
+
+	local selfScroll = Instance.new("ScrollingFrame")
+	selfScroll.Name = "SelfEffectsScroll"
+	selfScroll.Parent = CardSelfEffects.Instance
+	selfScroll.Position = UDim2.new(0, 0, 0, 35)
+	selfScroll.Size = UDim2.new(1, 0, 1, -37)
+	selfScroll.BackgroundTransparency = 1
+	selfScroll.BorderSizePixel = 0
+	selfScroll.ScrollBarThickness = 2
+	selfScroll.ScrollBarImageColor3 = Color3.fromRGB(186, 145, 252)
+	selfScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	selfScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	selfScroll.ZIndex = 3
+
+	selfEffectsItemsFrame.Position = UDim2.new(0, 0, 0, 0)
+	selfEffectsItemsFrame.Size = UDim2.new(1, -4, 0, 0)
+	selfEffectsItemsFrame.Parent = selfScroll
+end
+
 CardSelfEffects:CreateToggle({
 	Name = "Character Trail",
 	Default = false,
@@ -2826,6 +3119,44 @@ CardSelfEffects:CreateToggle({
 		UpdateSelfTrail()
 	end,
 })
+CardSelfEffects:CreateDropdown({
+	Name = "Trail Style",
+	Options = { "Torso Ribbon", "Dual Hands", "Feet Spark" },
+	Default = VisualsState.SelfTrailStyle or "Torso Ribbon",
+	Callback = function(opt)
+		VisualsState.SelfTrailStyle = opt
+		UpdateSelfTrail()
+	end,
+})
+CardSelfEffects:CreateSlider({
+	Name = "Trail Lifetime",
+	Min = 0.2,
+	Max = 2.0,
+	Default = 0.55,
+	Decimals = 2,
+	Callback = function(v)
+		VisualsState.SelfTrailLifetime = v
+		UpdateSelfTrail()
+	end,
+})
+CardSelfEffects:CreateSlider({
+	Name = "Trail Width",
+	Min = 0.4,
+	Max = 5.0,
+	Default = 2.4,
+	Decimals = 1,
+	Callback = function(v)
+		VisualsState.SelfTrailWidth = v
+		UpdateSelfTrail()
+	end,
+})
+CardSelfEffects:CreateToggle({
+	Name = "Trail Rainbow",
+	Default = false,
+	Callback = function(v)
+		VisualsState.SelfTrailRainbow = v
+	end,
+})
 CardSelfEffects:CreateToggle({
 	Name = "Footstep Rings",
 	Default = false,
@@ -2836,6 +3167,35 @@ CardSelfEffects:CreateToggle({
 	end,
 	ColorCallback = function(c)
 		VisualsState.SelfStepColor = c
+	end,
+})
+CardSelfEffects:CreateSlider({
+	Name = "Footstep Ring Size",
+	Min = 2.0,
+	Max = 9.0,
+	Default = 4.2,
+	Decimals = 1,
+	Callback = function(v)
+		VisualsState.SelfStepSize = v
+	end,
+})
+CardSelfEffects:CreateToggle({
+	Name = "Footstep Rainbow",
+	Default = false,
+	Callback = function(v)
+		VisualsState.SelfStepRainbow = v
+	end,
+})
+CardSelfEffects:CreateToggle({
+	Name = "Jump / Land Burst",
+	Default = false,
+	ColorBadge = true,
+	ColorValue = VisualsState.SelfJumpBurstColor,
+	Callback = function(v)
+		VisualsState.SelfJumpBurst = v
+	end,
+	ColorCallback = function(c)
+		VisualsState.SelfJumpBurstColor = c
 	end,
 })
 CardSelfEffects:CreateToggle({
@@ -2863,6 +3223,11 @@ CardSelfEffects:CreateDropdown({
 		"Angelic Halo",
 		"Pulsing Ring",
 		"Vortex Singularity",
+		"Nebula Swirl",
+		"Sakura Orbit",
+		"Frost Crystal",
+		"Void Lightning",
+		"Golden Ember",
 	},
 	Default = VisualsState.SelfAuraEffect or "Electric Sparks",
 	Callback = function(opt)
@@ -2880,6 +3245,100 @@ CardSelfEffects:CreateSlider({
 	Callback = function(v)
 		VisualsState.SelfAuraSize = v
 		UpdateSelfAura()
+	end,
+})
+CardSelfEffects:CreateSlider({
+	Name = "Self Aura Rate",
+	Min = 10,
+	Max = 120,
+	Default = 35,
+	Decimals = 0,
+	Callback = function(v)
+		VisualsState.SelfAuraRate = v
+		UpdateSelfAura()
+	end,
+})
+CardSelfEffects:CreateToggle({
+	Name = "Self Aura Rainbow",
+	Default = false,
+	Callback = function(v)
+		VisualsState.SelfAuraRainbow = v
+	end,
+})
+CardSelfEffects:CreateToggle({
+	Name = "Self Glow Highlight",
+	Default = false,
+	ColorBadge = true,
+	ColorValue = VisualsState.SelfHighlightFillColor,
+	Callback = function(v)
+		VisualsState.SelfHighlight = v
+		UpdateSelfHighlight()
+	end,
+	ColorCallback = function(c)
+		VisualsState.SelfHighlightFillColor = c
+		UpdateSelfHighlight()
+	end,
+})
+CardSelfEffects:CreateSlider({
+	Name = "Highlight Transparency",
+	Min = 0,
+	Max = 0.95,
+	Default = 0.55,
+	Decimals = 2,
+	Callback = function(v)
+		VisualsState.SelfHighlightTransparency = v
+		UpdateSelfHighlight()
+	end,
+})
+CardSelfEffects:CreateToggle({
+	Name = "Highlight Rainbow",
+	Default = false,
+	Callback = function(v)
+		VisualsState.SelfHighlightPulse = v
+	end,
+})
+CardSelfEffects:CreateToggle({
+	Name = "Self Under-Glow Light",
+	Default = false,
+	ColorBadge = true,
+	ColorValue = VisualsState.SelfLightColor,
+	Callback = function(v)
+		VisualsState.SelfLight = v
+		UpdateSelfLight()
+	end,
+	ColorCallback = function(c)
+		VisualsState.SelfLightColor = c
+		UpdateSelfLight()
+	end,
+})
+CardSelfEffects:CreateSlider({
+	Name = "Under-Glow Range",
+	Min = 4,
+	Max = 36,
+	Default = 14,
+	Decimals = 0,
+	Callback = function(v)
+		VisualsState.SelfLightRange = v
+		UpdateSelfLight()
+	end,
+})
+CardSelfEffects:CreateToggle({
+	Name = "Self Material Overlay",
+	Default = false,
+	Callback = function(v)
+		VisualsState.SelfMaterialEnabled = v
+		UpdateSelfMaterial()
+	end,
+})
+CardSelfEffects:CreateDropdown({
+	Name = "Self Material Type",
+	Options = { "ForceField", "Neon", "Glass", "Ice", "SmoothPlastic" },
+	Default = "ForceField",
+	Callback = function(opt)
+		VisualsState.SelfMaterialType = opt
+		if VisualsState.SelfMaterialEnabled then
+			UpdateSelfMaterial()
+		end
 	end,
 })
 
@@ -10574,6 +11033,7 @@ CardSelfEffects:CreateSlider({
 		Name = "Model type",
 		Options = { "None", "Available", "Custom id", "File", "File ++", "ID ++", "Ingame Copier" },
 		Default = "None",
+		MaxVisible = 7,
 		Callback = function(opt)
 			CustomCharState.ModelType = opt
 			for mName, frame in pairs(ModeContainers) do
@@ -11273,7 +11733,16 @@ CardSelfEffects:CreateSlider({
 					return
 				end
 				EnsureFolders()
-				local rawPreset = tostring(CustomCharState.CopierPresetName or ""):gsub("[\\/:*?\"<>|]", "_"):match("^%s*(.-)%s*$")
+				local typedName = tostring(CustomCharState.CopierPresetName or "")
+				if typedName:match("^%s*$") and SubCopierItems then
+					for _, d in ipairs(SubCopierItems:GetDescendants()) do
+						if d:IsA("TextBox") and tostring(d.PlaceholderText):find("Preset Name", 1, true) then
+							typedName = tostring(d.Text or "")
+							break
+						end
+					end
+				end
+				local rawPreset = typedName:gsub("[\\/:*?\"<>|]", "_"):match("^%s*(.-)%s*$")
 				local fn = (rawPreset ~= "" and rawPreset)
 					or (targetName ~= "" and targetName)
 					or ("Copier_" .. os.time())
@@ -12140,10 +12609,6 @@ local CardSpinbot = MovementTab:CreateCard({
 CardSpinbot:CreateToggle({
 	Name = "Enable Spinbot",
 	Default = false,
-	HasSettings = true,
-	Keybind = Enum.KeyCode.V,
-	Mode = "Toggle",
-	ShowInBinds = true,
 	Callback = function(v)
 		MovementState.SpinbotEnabled = v
 	end,
@@ -12225,31 +12690,145 @@ CardFlight:CreateToggle({
 })
 
 -- ========================================================================
--- World & Ambience Engine (New Method - Lighting & Visuals)
+-- World & Ambience Engine (Expanded Single-Tab Environment Suite)
 -- ========================================================================
 local Lighting = cloneref and cloneref(game:GetService("Lighting")) or game:GetService("Lighting")
 
 local WorldState = {
+	-- Lighting & Time
 	CustomTimeEnabled = false,
 	ClockTime = 14,
 	CustomAmbienceEnabled = false,
 	Ambient = Color3.fromRGB(120, 100, 180),
 	OutdoorAmbient = Color3.fromRGB(80, 70, 140),
+	BrightnessEnabled = false,
+	Brightness = 1,
+	ExposureEnabled = false,
+	Exposure = 0,
+	ShadowSoftness = 0.2,
+	GlobalShadows = true,
+	Fullbright = false,
+
+	-- Atmosphere & Fog
+	AtmosphereEnabled = false,
+	AtmospherePreset = "Vaporwave Violet",
+	AtmosphereColor = Color3.fromRGB(180, 100, 255),
+	AtmosphereDecay = Color3.fromRGB(255, 120, 200),
+	AtmosphereDensity = 0.35,
+	AtmosphereGlare = 1.5,
+	AtmosphereHaze = 2.0,
+	NoFog = false,
 	FogEnabled = false,
 	FogColor = Color3.fromRGB(30, 20, 50),
+	FogStart = 0,
 	FogEnd = 500,
+
+	-- Post-Processing & Shaders
 	ColorCorrectionEnabled = false,
+	ColorPreset = "Custom",
+	ColorTint = Color3.fromRGB(255, 255, 255),
 	Saturation = 0.2,
 	Contrast = 0.1,
+	BloomEnabled = false,
+	BloomIntensity = 1.0,
+	BloomSize = 24,
+	BloomThreshold = 1.2,
+	SunRaysEnabled = false,
+	SunRaysIntensity = 0.25,
+	SunRaysSpread = 0.8,
+	BlurEnabled = false,
+	BlurSize = 4,
+
+	-- Skybox & Space
+	SkyboxEnabled = false,
+	SkyboxPreset = "Purple Day",
+	StarCount = 3000,
+	CelestialBodies = true,
+	SkyboxBk = "",
+	SkyboxDn = "",
+	SkyboxFt = "",
+	SkyboxLf = "",
+	SkyboxRt = "",
+	SkyboxUp = "",
+
+	-- Dynamic Weather
+	WeatherEnabled = false,
+	WeatherType = "Rain Storm",
+	WeatherRate = 150,
+	WeatherSpeed = 35,
+	WeatherCustomColor = false,
+	WeatherColor = Color3.fromRGB(200, 225, 255),
+	WeatherLightning = false,
+
+	-- Clouds & Utility
+	CloudsEnabled = false,
+	CloudsCover = 0.6,
+	CloudsDensity = 0.7,
+	CloudsColor = Color3.fromRGB(255, 255, 255),
+	CleanWorld = false,
+
+	-- Camera
 	FieldOfView = 70,
 }
 
+local RefreshWorld
+;(function()
 local origLighting = {
 	ClockTime = Lighting.ClockTime,
 	Ambient = Lighting.Ambient,
 	OutdoorAmbient = Lighting.OutdoorAmbient,
+	Brightness = Lighting.Brightness,
+	ExposureCompensation = Lighting.ExposureCompensation,
+	ShadowSoftness = Lighting.ShadowSoftness,
+	GlobalShadows = Lighting.GlobalShadows,
 	FogColor = Lighting.FogColor,
+	FogStart = Lighting.FogStart,
 	FogEnd = Lighting.FogEnd,
+}
+
+local AtmospherePresets = {
+	["Vaporwave Violet"] = { Color = Color3.fromRGB(180, 100, 255), Decay = Color3.fromRGB(255, 120, 200), Density = 0.45, Glare = 3.0, Haze = 4.5 },
+	["Cyberpunk Cyan"] = { Color = Color3.fromRGB(0, 230, 255), Decay = Color3.fromRGB(255, 0, 128), Density = 0.4, Glare = 4.0, Haze = 3.5 },
+	["Blood Moon Red"] = { Color = Color3.fromRGB(220, 30, 30), Decay = Color3.fromRGB(60, 0, 0), Density = 0.55, Glare = 2.0, Haze = 5.0 },
+	["Silent Hill Fog"] = { Color = Color3.fromRGB(180, 185, 195), Decay = Color3.fromRGB(120, 125, 135), Density = 0.75, Glare = 0.5, Haze = 8.0 },
+	["Toxic Wasteland"] = { Color = Color3.fromRGB(120, 255, 40), Decay = Color3.fromRGB(50, 100, 20), Density = 0.5, Glare = 2.5, Haze = 4.0 },
+	["Sunset Amber"] = { Color = Color3.fromRGB(255, 160, 60), Decay = Color3.fromRGB(180, 40, 80), Density = 0.38, Glare = 5.0, Haze = 3.0 },
+	["Ethereal Dream"] = { Color = Color3.fromRGB(220, 210, 255), Decay = Color3.fromRGB(255, 230, 240), Density = 0.3, Glare = 3.5, Haze = 2.5 },
+	["Deep Void"] = { Color = Color3.fromRGB(20, 15, 35), Decay = Color3.fromRGB(5, 5, 15), Density = 0.7, Glare = 0, Haze = 7.0 },
+}
+
+local SkyboxPresets = {
+	["Purple Day"] = { Bk = "rbxassetid://296908715", Dn = "rbxassetid://296908724", Ft = "rbxassetid://296908740", Lf = "rbxassetid://296908755", Rt = "rbxassetid://296908764", Up = "rbxassetid://296908769" },
+	["Red Blood Sky"] = { Bk = "rbxassetid://401664839", Dn = "rbxassetid://401664862", Ft = "rbxassetid://401664960", Lf = "rbxassetid://401664881", Rt = "rbxassetid://401664901", Up = "rbxassetid://401664936" },
+	["Blue Space"] = { Bk = "rbxassetid://15536110634", Dn = "rbxassetid://15536112543", Ft = "rbxassetid://15536116141", Lf = "rbxassetid://15536114370", Rt = "rbxassetid://15536118762", Up = "rbxassetid://15536117282" },
+	["Pink Blossom"] = { Bk = "rbxassetid://12216109205", Dn = "rbxassetid://12216109875", Ft = "rbxassetid://12216109489", Lf = "rbxassetid://12216110170", Rt = "rbxassetid://12216110471", Up = "rbxassetid://12216108877" },
+	["Black Storm"] = { Bk = "rbxassetid://15502511288", Dn = "rbxassetid://15502508460", Ft = "rbxassetid://15502510289", Lf = "rbxassetid://15502507918", Rt = "rbxassetid://15502509398", Up = "rbxassetid://15502511911" },
+	["Realistic Sunset"] = { Bk = "rbxassetid://653719502", Dn = "rbxassetid://653718790", Ft = "rbxassetid://653719067", Lf = "rbxassetid://653719190", Rt = "rbxassetid://653718931", Up = "rbxassetid://653719321" },
+	["Minecraft Day"] = { Bk = "rbxassetid://1876545003", Dn = "rbxassetid://1876544331", Ft = "rbxassetid://1876542941", Lf = "rbxassetid://1876543392", Rt = "rbxassetid://1876543764", Up = "rbxassetid://1876544642" },
+	["Deep Space Stars"] = { Bk = "rbxassetid://149397692", Dn = "rbxassetid://149397686", Ft = "rbxassetid://149397697", Lf = "rbxassetid://149397684", Rt = "rbxassetid://149397688", Up = "rbxassetid://149397702" },
+	["Vibe Morning"] = { Bk = "rbxassetid://1417494030", Dn = "rbxassetid://1417494146", Ft = "rbxassetid://1417494253", Lf = "rbxassetid://1417494402", Rt = "rbxassetid://1417494499", Up = "rbxassetid://1417494643" },
+	["Vibe Night"] = { Bk = "rbxassetid://5084575798", Dn = "rbxassetid://5084575916", Ft = "rbxassetid://5103949679", Lf = "rbxassetid://5103948542", Rt = "rbxassetid://5103948784", Up = "rbxassetid://5084576140" },
+}
+
+local WeatherPresets = {
+	["Rain Storm"] = { Texture = "rbxassetid://241594419", Color = Color3.fromRGB(190, 215, 255), Size = NumberSequence.new(0.35, 0.6), Spread = Vector2.new(6, 6), Lifetime = NumberRange.new(1.1, 1.6), Acceleration = Vector3.new(0, -90, 0), EmissionDirection = Enum.NormalId.Bottom, LightEmission = 0.2 },
+	["Winter Snow"] = { Texture = "rbxassetid://1347648356", Color = Color3.fromRGB(245, 250, 255), Size = NumberSequence.new(0.3, 0.8), Spread = Vector2.new(18, 18), Lifetime = NumberRange.new(3.5, 5.5), Acceleration = Vector3.new(5, -15, 2), EmissionDirection = Enum.NormalId.Bottom, LightEmission = 0.1 },
+	["Sakura Petals"] = { Texture = "rbxassetid://6810237739", Color = Color3.fromRGB(255, 182, 193), Size = NumberSequence.new(0.4, 0.85), Spread = Vector2.new(22, 22), Lifetime = NumberRange.new(4, 6.5), Acceleration = Vector3.new(8, -8, 5), EmissionDirection = Enum.NormalId.Bottom, LightEmission = 0.15 },
+	["Hell Embers"] = { Texture = "rbxassetid://258128463", Color = Color3.fromRGB(255, 120, 20), Size = NumberSequence.new(0.3, 0.65), Spread = Vector2.new(25, 25), Lifetime = NumberRange.new(2.5, 4.5), Acceleration = Vector3.new(0, 15, 0), EmissionDirection = Enum.NormalId.Top, LightEmission = 1.0 },
+	["Cosmic Stardust"] = { Texture = "rbxassetid://258127529", Color = Color3.fromRGB(170, 120, 255), Size = NumberSequence.new(0.25, 0.75), Spread = Vector2.new(30, 30), Lifetime = NumberRange.new(3, 5), Acceleration = Vector3.new(0, -3, 0), EmissionDirection = Enum.NormalId.Bottom, LightEmission = 1.0 },
+	["Acid Rain"] = { Texture = "rbxassetid://241594419", Color = Color3.fromRGB(70, 255, 90), Size = NumberSequence.new(0.35, 0.6), Spread = Vector2.new(6, 6), Lifetime = NumberRange.new(1.1, 1.6), Acceleration = Vector3.new(0, -90, 0), EmissionDirection = Enum.NormalId.Bottom, LightEmission = 0.6 },
+	["Blood Rain"] = { Texture = "rbxassetid://241594419", Color = Color3.fromRGB(210, 25, 35), Size = NumberSequence.new(0.4, 0.65), Spread = Vector2.new(6, 6), Lifetime = NumberRange.new(1.1, 1.6), Acceleration = Vector3.new(0, -95, 0), EmissionDirection = Enum.NormalId.Bottom, LightEmission = 0.35 },
+	["Night Fireflies"] = { Texture = "rbxassetid://258127045", Color = Color3.fromRGB(220, 255, 80), Size = NumberSequence.new(0.3, 0.7), Spread = Vector2.new(45, 45), Lifetime = NumberRange.new(4, 7), Acceleration = Vector3.new(0, 0, 0), EmissionDirection = Enum.NormalId.Top, LightEmission = 1.0 },
+}
+
+local ColorCorrectionPresets = {
+	["Vibrant Contrast"] = { Saturation = 0.8, Contrast = 0.4, Tint = Color3.fromRGB(255, 255, 255) },
+	["Cinematic Noir"] = { Saturation = -0.9, Contrast = 0.5, Tint = Color3.fromRGB(230, 235, 245) },
+	["Cold Winter"] = { Saturation = -0.2, Contrast = 0.25, Tint = Color3.fromRGB(180, 215, 255) },
+	["Warm Sunset"] = { Saturation = 0.5, Contrast = 0.3, Tint = Color3.fromRGB(255, 210, 180) },
+	["Matrix Green"] = { Saturation = 0.2, Contrast = 0.45, Tint = Color3.fromRGB(140, 255, 160) },
+	["Cyber Glitch"] = { Saturation = 1.2, Contrast = 0.6, Tint = Color3.fromRGB(255, 180, 240) },
+	["Vintage Pastel"] = { Saturation = -0.3, Contrast = -0.1, Tint = Color3.fromRGB(255, 245, 220) },
 }
 
 local CC = Lighting:FindFirstChild("NVL_ColorCorrection")
@@ -12260,33 +12839,220 @@ if not CC then
 	CC.Parent = Lighting
 end
 
-local function RefreshWorld()
-	if WorldState.CustomTimeEnabled then
-		Lighting.ClockTime = WorldState.ClockTime
+local nvlAtmo = nil
+local nvlBloom = nil
+local nvlSunRays = nil
+local nvlBlur = nil
+local nvlSkybox = nil
+local nvlWeatherPart = nil
+local nvlWeatherEmitter = nil
+local nvlClouds = nil
+local lastWeatherType = nil
+
+RefreshWorld = function()
+	if WorldState.Fullbright then
+		Lighting.ClockTime = 14
+		Lighting.Brightness = 2
+		Lighting.GlobalShadows = false
+		Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+		Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
 	else
-		Lighting.ClockTime = origLighting.ClockTime
+		Lighting.ClockTime = WorldState.CustomTimeEnabled and WorldState.ClockTime or origLighting.ClockTime
+		Lighting.Brightness = WorldState.BrightnessEnabled and WorldState.Brightness or origLighting.Brightness
+		Lighting.GlobalShadows = WorldState.GlobalShadows
+		if WorldState.CustomAmbienceEnabled then
+			Lighting.Ambient = WorldState.Ambient
+			Lighting.OutdoorAmbient = WorldState.OutdoorAmbient
+		else
+			Lighting.Ambient = origLighting.Ambient
+			Lighting.OutdoorAmbient = origLighting.OutdoorAmbient
+		end
 	end
 
-	if WorldState.CustomAmbienceEnabled then
-		Lighting.Ambient = WorldState.Ambient
-		Lighting.OutdoorAmbient = WorldState.OutdoorAmbient
-	else
-		Lighting.Ambient = origLighting.Ambient
-		Lighting.OutdoorAmbient = origLighting.OutdoorAmbient
-	end
+	Lighting.ExposureCompensation = WorldState.ExposureEnabled and WorldState.Exposure or origLighting.ExposureCompensation
+	Lighting.ShadowSoftness = WorldState.ShadowSoftness
 
-	if WorldState.FogEnabled then
+	if WorldState.NoFog then
+		Lighting.FogStart = 100000
+		Lighting.FogEnd = 100000
+	elseif WorldState.FogEnabled then
 		Lighting.FogColor = WorldState.FogColor
+		Lighting.FogStart = WorldState.FogStart
 		Lighting.FogEnd = WorldState.FogEnd
 	else
 		Lighting.FogColor = origLighting.FogColor
+		Lighting.FogStart = origLighting.FogStart
 		Lighting.FogEnd = origLighting.FogEnd
 	end
 
+	-- Atmosphere
+	if WorldState.AtmosphereEnabled then
+		if not nvlAtmo or not nvlAtmo.Parent then
+			nvlAtmo = Lighting:FindFirstChild("NVL_Atmosphere") or Instance.new("Atmosphere")
+			nvlAtmo.Name = "NVL_Atmosphere"
+			nvlAtmo.Parent = Lighting
+		end
+		local ap = AtmospherePresets[WorldState.AtmospherePreset]
+		if ap and WorldState.AtmospherePreset ~= "Custom" then
+			nvlAtmo.Color = ap.Color
+			nvlAtmo.Decay = ap.Decay
+			nvlAtmo.Density = ap.Density
+			nvlAtmo.Glare = ap.Glare
+			nvlAtmo.Haze = ap.Haze
+		else
+			nvlAtmo.Color = WorldState.AtmosphereColor
+			nvlAtmo.Decay = WorldState.AtmosphereDecay
+			nvlAtmo.Density = WorldState.AtmosphereDensity
+			nvlAtmo.Glare = WorldState.AtmosphereGlare
+			nvlAtmo.Haze = WorldState.AtmosphereHaze
+		end
+	elseif nvlAtmo then
+		pcall(function() nvlAtmo:Destroy() end)
+		nvlAtmo = nil
+	end
+
+	-- ColorCorrection
 	if CC then
 		CC.Enabled = WorldState.ColorCorrectionEnabled
-		CC.Saturation = WorldState.Saturation
-		CC.Contrast = WorldState.Contrast
+		local cp = ColorCorrectionPresets[WorldState.ColorPreset]
+		if cp and WorldState.ColorPreset ~= "Custom" then
+			CC.TintColor = cp.Tint
+			CC.Saturation = cp.Saturation
+			CC.Contrast = cp.Contrast
+		else
+			CC.TintColor = WorldState.ColorTint
+			CC.Saturation = WorldState.Saturation
+			CC.Contrast = WorldState.Contrast
+		end
+	end
+
+	-- Bloom
+	if WorldState.BloomEnabled then
+		if not nvlBloom or not nvlBloom.Parent then
+			nvlBloom = Lighting:FindFirstChild("NVL_Bloom") or Instance.new("BloomEffect")
+			nvlBloom.Name = "NVL_Bloom"
+			nvlBloom.Parent = Lighting
+		end
+		nvlBloom.Intensity = WorldState.BloomIntensity
+		nvlBloom.Size = WorldState.BloomSize
+		nvlBloom.Threshold = WorldState.BloomThreshold
+	elseif nvlBloom then
+		pcall(function() nvlBloom:Destroy() end)
+		nvlBloom = nil
+	end
+
+	-- SunRays
+	if WorldState.SunRaysEnabled then
+		if not nvlSunRays or not nvlSunRays.Parent then
+			nvlSunRays = Lighting:FindFirstChild("NVL_SunRays") or Instance.new("SunRaysEffect")
+			nvlSunRays.Name = "NVL_SunRays"
+			nvlSunRays.Parent = Lighting
+		end
+		nvlSunRays.Intensity = WorldState.SunRaysIntensity
+		nvlSunRays.Spread = WorldState.SunRaysSpread
+	elseif nvlSunRays then
+		pcall(function() nvlSunRays:Destroy() end)
+		nvlSunRays = nil
+	end
+
+	-- Blur
+	if WorldState.BlurEnabled then
+		if not nvlBlur or not nvlBlur.Parent then
+			nvlBlur = Lighting:FindFirstChild("NVL_Blur") or Instance.new("BlurEffect")
+			nvlBlur.Name = "NVL_Blur"
+			nvlBlur.Parent = Lighting
+		end
+		nvlBlur.Size = WorldState.BlurSize
+	elseif nvlBlur then
+		pcall(function() nvlBlur:Destroy() end)
+		nvlBlur = nil
+	end
+
+	-- Skybox
+	if WorldState.SkyboxEnabled then
+		if not nvlSkybox or not nvlSkybox.Parent then
+			nvlSkybox = Lighting:FindFirstChild("NVL_Skybox") or Instance.new("Sky")
+			nvlSkybox.Name = "NVL_Skybox"
+			nvlSkybox.Parent = Lighting
+		end
+		local sp = SkyboxPresets[WorldState.SkyboxPreset]
+		if WorldState.SkyboxPreset == "Custom" then
+			if WorldState.SkyboxBk ~= "" then nvlSkybox.SkyboxBk = WorldState.SkyboxBk end
+			if WorldState.SkyboxDn ~= "" then nvlSkybox.SkyboxDn = WorldState.SkyboxDn end
+			if WorldState.SkyboxFt ~= "" then nvlSkybox.SkyboxFt = WorldState.SkyboxFt end
+			if WorldState.SkyboxLf ~= "" then nvlSkybox.SkyboxLf = WorldState.SkyboxLf end
+			if WorldState.SkyboxRt ~= "" then nvlSkybox.SkyboxRt = WorldState.SkyboxRt end
+			if WorldState.SkyboxUp ~= "" then nvlSkybox.SkyboxUp = WorldState.SkyboxUp end
+		elseif sp then
+			nvlSkybox.SkyboxBk = sp.Bk
+			nvlSkybox.SkyboxDn = sp.Dn
+			nvlSkybox.SkyboxFt = sp.Ft
+			nvlSkybox.SkyboxLf = sp.Lf
+			nvlSkybox.SkyboxRt = sp.Rt
+			nvlSkybox.SkyboxUp = sp.Up
+		end
+		nvlSkybox.StarCount = WorldState.StarCount
+		nvlSkybox.CelestialBodiesShown = WorldState.CelestialBodies
+	elseif nvlSkybox then
+		pcall(function() nvlSkybox:Destroy() end)
+		nvlSkybox = nil
+	end
+
+	-- Weather
+	if WorldState.WeatherEnabled then
+		if not nvlWeatherPart or not nvlWeatherPart.Parent then
+			nvlWeatherPart = Workspace:FindFirstChild("NVL_WeatherEmitter") or Instance.new("Part")
+			nvlWeatherPart.Name = "NVL_WeatherEmitter"
+			nvlWeatherPart.Transparency = 1
+			nvlWeatherPart.CanCollide = false
+			nvlWeatherPart.CanTouch = false
+			nvlWeatherPart.CanQuery = false
+			nvlWeatherPart.Anchored = true
+			nvlWeatherPart.Size = Vector3.new(130, 2, 130)
+			nvlWeatherPart.Parent = Workspace
+		end
+		if not nvlWeatherEmitter or not nvlWeatherEmitter.Parent then
+			nvlWeatherEmitter = nvlWeatherPart:FindFirstChild("NVL_WeatherParticle") or Instance.new("ParticleEmitter")
+			nvlWeatherEmitter.Name = "NVL_WeatherParticle"
+			nvlWeatherEmitter.Parent = nvlWeatherPart
+		end
+		local cfg = WeatherPresets[WorldState.WeatherType] or WeatherPresets["Rain Storm"]
+		if lastWeatherType ~= WorldState.WeatherType then
+			lastWeatherType = WorldState.WeatherType
+			nvlWeatherEmitter.Texture = cfg.Texture
+			nvlWeatherEmitter.Size = cfg.Size
+			nvlWeatherEmitter.SpreadAngle = cfg.Spread
+			nvlWeatherEmitter.Lifetime = cfg.Lifetime
+			nvlWeatherEmitter.Acceleration = cfg.Acceleration
+			nvlWeatherEmitter.EmissionDirection = cfg.EmissionDirection
+			nvlWeatherEmitter.LightEmission = cfg.LightEmission
+		end
+		nvlWeatherEmitter.Rate = WorldState.WeatherRate
+		nvlWeatherEmitter.Speed = NumberRange.new(WorldState.WeatherSpeed * 0.85, WorldState.WeatherSpeed * 1.15)
+		nvlWeatherEmitter.Color = ColorSequence.new(WorldState.WeatherCustomColor and WorldState.WeatherColor or cfg.Color)
+	else
+		lastWeatherType = nil
+		if nvlWeatherPart then
+			pcall(function() nvlWeatherPart:Destroy() end)
+			nvlWeatherPart = nil
+			nvlWeatherEmitter = nil
+		end
+	end
+
+	-- Clouds
+	if WorldState.CloudsEnabled then
+		local terrain = Workspace:FindFirstChildOfClass("Terrain")
+		if terrain then
+			nvlClouds = terrain:FindFirstChild("NVL_Clouds") or Instance.new("Clouds")
+			nvlClouds.Name = "NVL_Clouds"
+			nvlClouds.Cover = WorldState.CloudsCover
+			nvlClouds.Density = WorldState.CloudsDensity
+			nvlClouds.Color = WorldState.CloudsColor
+			nvlClouds.Parent = terrain
+		end
+	elseif nvlClouds then
+		pcall(function() nvlClouds:Destroy() end)
+		nvlClouds = nil
 	end
 
 	if Camera then
@@ -12294,110 +13060,322 @@ local function RefreshWorld()
 	end
 end
 
+-- Lightweight weather emitter follower (only active when WeatherEnabled == true)
+local lastLightningAt = 0
+NVL_Connect(RunService.Heartbeat, function()
+	if not WorldState.WeatherEnabled or not nvlWeatherPart or not nvlWeatherPart.Parent then return end
+	local camPos = Camera and Camera.CFrame.Position
+	if camPos then
+		nvlWeatherPart.CFrame = CFrame.new(camPos + Vector3.new(0, 42, 0))
+	end
+	if WorldState.WeatherLightning then
+		local now = tick()
+		if now - lastLightningAt > 6.5 then
+			lastLightningAt = now
+			task.spawn(function()
+				local prevB = Lighting.Brightness
+				Lighting.Brightness = prevB + 3
+				task.wait(0.08)
+				Lighting.Brightness = prevB
+			end)
+		end
+	end
+end)
+
 -- ========================================================================
--- Populate World Tab & View Tab
+-- Populate World Tab (Single Unified Window) & View Tab
 -- ========================================================================
-local CardWorldAmbience = WorldTab:CreateCard({
-	Title = "World Ambience",
+local CardWorldLighting = WorldTab:CreateCard({
+	Title = "Lighting & Time",
 	Side = "left",
 	Icon = MemoryAssets.Icons.world_2_fill or "",
-	SubTab = "Ambience",
 })
-CardWorldAmbience:CreateToggle({
+CardWorldLighting:CreateToggle({
 	Name = "Custom Time",
 	Default = false,
-	Callback = function(v)
-		WorldState.CustomTimeEnabled = v
-		RefreshWorld()
-	end,
+	Callback = function(v) WorldState.CustomTimeEnabled = v; RefreshWorld() end,
 })
-CardWorldAmbience:CreateSlider({
+CardWorldLighting:CreateSlider({
 	Name = "Time of Day",
-	Min = 0,
-	Max = 24,
-	Default = 14,
-	Decimals = 1,
-	Callback = function(v)
-		WorldState.ClockTime = v
-		RefreshWorld()
-	end,
+	Min = 0, Max = 24, Default = 14, Decimals = 1,
+	Callback = function(v) WorldState.ClockTime = v; RefreshWorld() end,
 })
-CardWorldAmbience:CreateToggle({
+CardWorldLighting:CreateToggle({
 	Name = "Custom Ambient",
 	Default = false,
 	ColorBadge = true,
 	ColorValue = WorldState.Ambient,
-	Callback = function(v)
-		WorldState.CustomAmbienceEnabled = v
-		RefreshWorld()
-	end,
-	ColorCallback = function(c)
-		WorldState.Ambient = c
-		RefreshWorld()
-	end,
+	Callback = function(v) WorldState.CustomAmbienceEnabled = v; RefreshWorld() end,
+	ColorCallback = function(c) WorldState.Ambient = c; RefreshWorld() end,
 })
-CardWorldAmbience:CreateToggle({
+CardWorldLighting:CreateColorPicker({
+	Name = "Outdoor Ambient",
+	Default = WorldState.OutdoorAmbient,
+	Callback = function(c) WorldState.OutdoorAmbient = c; RefreshWorld() end,
+})
+CardWorldLighting:CreateToggle({
+	Name = "Custom Brightness",
+	Default = false,
+	Callback = function(v) WorldState.BrightnessEnabled = v; RefreshWorld() end,
+})
+CardWorldLighting:CreateSlider({
+	Name = "Brightness",
+	Min = 0, Max = 8, Default = 1, Decimals = 1,
+	Callback = function(v) WorldState.Brightness = v; RefreshWorld() end,
+})
+CardWorldLighting:CreateToggle({
+	Name = "Custom Exposure",
+	Default = false,
+	Callback = function(v) WorldState.ExposureEnabled = v; RefreshWorld() end,
+})
+CardWorldLighting:CreateSlider({
+	Name = "Exposure",
+	Min = -4, Max = 4, Default = 0, Decimals = 1,
+	Callback = function(v) WorldState.Exposure = v; RefreshWorld() end,
+})
+CardWorldLighting:CreateSlider({
+	Name = "Shadow Softness",
+	Min = 0, Max = 1, Default = 0.2, Decimals = 2,
+	Callback = function(v) WorldState.ShadowSoftness = v; RefreshWorld() end,
+})
+CardWorldLighting:CreateToggle({
+	Name = "Global Shadows",
+	Default = true,
+	Callback = function(v) WorldState.GlobalShadows = v; RefreshWorld() end,
+})
+CardWorldLighting:CreateToggle({
+	Name = "Fullbright (Nightvision)",
+	Default = false,
+	Callback = function(v) WorldState.Fullbright = v; RefreshWorld() end,
+})
+
+local CardWorldAtmosphere = WorldTab:CreateCard({
+	Title = "Atmosphere & Fog",
+	Side = "left",
+	Icon = MemoryAssets.Icons.world_2_fill or "",
+})
+CardWorldAtmosphere:CreateToggle({
+	Name = "Atmosphere Modulation",
+	Default = false,
+	ColorBadge = true,
+	ColorValue = WorldState.AtmosphereColor,
+	Callback = function(v) WorldState.AtmosphereEnabled = v; RefreshWorld() end,
+	ColorCallback = function(c) WorldState.AtmosphereColor = c; RefreshWorld() end,
+})
+CardWorldAtmosphere:CreateDropdown({
+	Name = "Atmosphere Preset",
+	Options = { "Custom", "Vaporwave Violet", "Cyberpunk Cyan", "Blood Moon Red", "Silent Hill Fog", "Toxic Wasteland", "Sunset Amber", "Ethereal Dream", "Deep Void" },
+	Default = "Vaporwave Violet",
+	Callback = function(opt) WorldState.AtmospherePreset = opt; RefreshWorld() end,
+})
+CardWorldAtmosphere:CreateSlider({
+	Name = "Atmosphere Density",
+	Min = 0, Max = 1, Default = 0.35, Decimals = 2,
+	Callback = function(v) WorldState.AtmosphereDensity = v; RefreshWorld() end,
+})
+CardWorldAtmosphere:CreateSlider({
+	Name = "Atmosphere Glare",
+	Min = 0, Max = 10, Default = 1.5, Decimals = 1,
+	Callback = function(v) WorldState.AtmosphereGlare = v; RefreshWorld() end,
+})
+CardWorldAtmosphere:CreateSlider({
+	Name = "Atmosphere Haze",
+	Min = 0, Max = 10, Default = 2.0, Decimals = 1,
+	Callback = function(v) WorldState.AtmosphereHaze = v; RefreshWorld() end,
+})
+CardWorldAtmosphere:CreateToggle({
+	Name = "Remove World Fog",
+	Default = false,
+	Callback = function(v) WorldState.NoFog = v; RefreshWorld() end,
+})
+CardWorldAtmosphere:CreateToggle({
 	Name = "Custom Fog",
 	Default = false,
 	ColorBadge = true,
 	ColorValue = WorldState.FogColor,
-	Callback = function(v)
-		WorldState.FogEnabled = v
-		RefreshWorld()
-	end,
-	ColorCallback = function(c)
-		WorldState.FogColor = c
-		RefreshWorld()
-	end,
+	Callback = function(v) WorldState.FogEnabled = v; RefreshWorld() end,
+	ColorCallback = function(c) WorldState.FogColor = c; RefreshWorld() end,
 })
-CardWorldAmbience:CreateSlider({
+CardWorldAtmosphere:CreateSlider({
 	Name = "Fog Distance",
-	Min = 50,
-	Max = 3000,
-	Default = 500,
-	Decimals = 0,
-	Callback = function(v)
-		WorldState.FogEnd = v
-		RefreshWorld()
-	end,
+	Min = 50, Max = 3000, Default = 500, Decimals = 0,
+	Callback = function(v) WorldState.FogEnd = v; RefreshWorld() end,
 })
 
 local CardWorldEffects = WorldTab:CreateCard({
-	Title = "Color Correction",
-	Side = "right",
+	Title = "Post-Processing & Shaders",
+	Side = "left",
 	Icon = MemoryAssets.Icons.dots_2 or "",
-	SubTab = "Effects",
 })
 CardWorldEffects:CreateToggle({
-	Name = "Enable Post-FX",
+	Name = "Color Correction",
 	Default = false,
-	Callback = function(v)
-		WorldState.ColorCorrectionEnabled = v
-		RefreshWorld()
-	end,
+	ColorBadge = true,
+	ColorValue = WorldState.ColorTint,
+	Callback = function(v) WorldState.ColorCorrectionEnabled = v; RefreshWorld() end,
+	ColorCallback = function(c) WorldState.ColorTint = c; RefreshWorld() end,
+})
+CardWorldEffects:CreateDropdown({
+	Name = "Color Preset",
+	Options = { "Custom", "Vibrant Contrast", "Cinematic Noir", "Cold Winter", "Warm Sunset", "Matrix Green", "Cyber Glitch", "Vintage Pastel" },
+	Default = "Custom",
+	Callback = function(opt) WorldState.ColorPreset = opt; RefreshWorld() end,
 })
 CardWorldEffects:CreateSlider({
 	Name = "Saturation",
-	Min = -1,
-	Max = 2,
-	Default = 0.2,
-	Decimals = 1,
-	Callback = function(v)
-		WorldState.Saturation = v
-		RefreshWorld()
-	end,
+	Min = -1, Max = 2, Default = 0.2, Decimals = 1,
+	Callback = function(v) WorldState.Saturation = v; RefreshWorld() end,
 })
 CardWorldEffects:CreateSlider({
 	Name = "Contrast",
-	Min = -1,
-	Max = 2,
-	Default = 0.1,
-	Decimals = 1,
-	Callback = function(v)
-		WorldState.Contrast = v
+	Min = -1, Max = 2, Default = 0.1, Decimals = 1,
+	Callback = function(v) WorldState.Contrast = v; RefreshWorld() end,
+})
+CardWorldEffects:CreateToggle({
+	Name = "Bloom Effect",
+	Default = false,
+	Callback = function(v) WorldState.BloomEnabled = v; RefreshWorld() end,
+})
+CardWorldEffects:CreateSlider({
+	Name = "Bloom Intensity",
+	Min = 0, Max = 5, Default = 1.0, Decimals = 1,
+	Callback = function(v) WorldState.BloomIntensity = v; RefreshWorld() end,
+})
+CardWorldEffects:CreateSlider({
+	Name = "Bloom Size",
+	Min = 0, Max = 56, Default = 24, Decimals = 0,
+	Callback = function(v) WorldState.BloomSize = v; RefreshWorld() end,
+})
+CardWorldEffects:CreateToggle({
+	Name = "Sun Rays",
+	Default = false,
+	Callback = function(v) WorldState.SunRaysEnabled = v; RefreshWorld() end,
+})
+CardWorldEffects:CreateSlider({
+	Name = "Sun Rays Intensity",
+	Min = 0, Max = 1, Default = 0.25, Decimals = 2,
+	Callback = function(v) WorldState.SunRaysIntensity = v; RefreshWorld() end,
+})
+CardWorldEffects:CreateToggle({
+	Name = "Depth Blur",
+	Default = false,
+	Callback = function(v) WorldState.BlurEnabled = v; RefreshWorld() end,
+})
+CardWorldEffects:CreateSlider({
+	Name = "Blur Size",
+	Min = 0, Max = 24, Default = 4, Decimals = 0,
+	Callback = function(v) WorldState.BlurSize = v; RefreshWorld() end,
+})
+
+local CardWorldSkybox = WorldTab:CreateCard({
+	Title = "Skybox & Space",
+	Side = "right",
+	Icon = MemoryAssets.Icons.world_2_fill or "",
+})
+CardWorldSkybox:CreateToggle({
+	Name = "Skybox Changer",
+	Default = false,
+	Callback = function(v) WorldState.SkyboxEnabled = v; RefreshWorld() end,
+})
+CardWorldSkybox:CreateDropdown({
+	Name = "Skybox Preset",
+	Options = { "Purple Day", "Red Blood Sky", "Blue Space", "Pink Blossom", "Black Storm", "Realistic Sunset", "Minecraft Day", "Deep Space Stars", "Vibe Morning", "Vibe Night", "Custom" },
+	Default = "Purple Day",
+	Callback = function(opt) WorldState.SkyboxPreset = opt; RefreshWorld() end,
+})
+CardWorldSkybox:CreateSlider({
+	Name = "Star Density",
+	Min = 0, Max = 5000, Default = 3000, Decimals = 0,
+	Callback = function(v) WorldState.StarCount = v; RefreshWorld() end,
+})
+CardWorldSkybox:CreateToggle({
+	Name = "Sun & Moon Visible",
+	Default = true,
+	Callback = function(v) WorldState.CelestialBodies = v; RefreshWorld() end,
+})
+
+local CardWorldWeather = WorldTab:CreateCard({
+	Title = "Dynamic Weather System",
+	Side = "right",
+	Icon = MemoryAssets.Icons.dots_2 or "",
+})
+CardWorldWeather:CreateToggle({
+	Name = "Weather Simulation",
+	Default = false,
+	ColorBadge = true,
+	ColorValue = WorldState.WeatherColor,
+	Callback = function(v) WorldState.WeatherEnabled = v; RefreshWorld() end,
+	ColorCallback = function(c) WorldState.WeatherCustomColor = true; WorldState.WeatherColor = c; RefreshWorld() end,
+})
+CardWorldWeather:CreateDropdown({
+	Name = "Weather Type",
+	Options = { "Rain Storm", "Winter Snow", "Sakura Petals", "Hell Embers", "Cosmic Stardust", "Acid Rain", "Blood Rain", "Night Fireflies" },
+	Default = "Rain Storm",
+	Callback = function(opt) WorldState.WeatherType = opt; RefreshWorld() end,
+})
+CardWorldWeather:CreateSlider({
+	Name = "Emission Rate",
+	Min = 10, Max = 400, Default = 150, Decimals = 0,
+	Callback = function(v) WorldState.WeatherRate = v; RefreshWorld() end,
+})
+CardWorldWeather:CreateSlider({
+	Name = "Falling Speed",
+	Min = 1, Max = 60, Default = 35, Decimals = 0,
+	Callback = function(v) WorldState.WeatherSpeed = v; RefreshWorld() end,
+})
+CardWorldWeather:CreateToggle({
+	Name = "Thunder & Lightning",
+	Default = false,
+	Callback = function(v) WorldState.WeatherLightning = v end,
+})
+
+local CardWorldUtility = WorldTab:CreateCard({
+	Title = "World Clouds & Utility",
+	Side = "right",
+	Icon = MemoryAssets.Icons.settings_bold or "",
+})
+CardWorldUtility:CreateToggle({
+	Name = "Custom Clouds",
+	Default = false,
+	ColorBadge = true,
+	ColorValue = WorldState.CloudsColor,
+	Callback = function(v) WorldState.CloudsEnabled = v; RefreshWorld() end,
+	ColorCallback = function(c) WorldState.CloudsColor = c; RefreshWorld() end,
+})
+CardWorldUtility:CreateSlider({
+	Name = "Cloud Cover",
+	Min = 0, Max = 1, Default = 0.6, Decimals = 2,
+	Callback = function(v) WorldState.CloudsCover = v; RefreshWorld() end,
+})
+CardWorldUtility:CreateSlider({
+	Name = "Cloud Density",
+	Min = 0, Max = 1, Default = 0.7, Decimals = 2,
+	Callback = function(v) WorldState.CloudsDensity = v; RefreshWorld() end,
+})
+CardWorldUtility:CreateButton({
+	Text = "Reset All World Visuals",
+	Danger = true,
+	Callback = function()
+		WorldState.CustomTimeEnabled = false
+		WorldState.CustomAmbienceEnabled = false
+		WorldState.BrightnessEnabled = false
+		WorldState.ExposureEnabled = false
+		WorldState.Fullbright = false
+		WorldState.AtmosphereEnabled = false
+		WorldState.NoFog = false
+		WorldState.FogEnabled = false
+		WorldState.ColorCorrectionEnabled = false
+		WorldState.BloomEnabled = false
+		WorldState.SunRaysEnabled = false
+		WorldState.BlurEnabled = false
+		WorldState.SkyboxEnabled = false
+		WorldState.WeatherEnabled = false
+		WorldState.CloudsEnabled = false
 		RefreshWorld()
+		MemoryUI:Notify({ Title = "World", Content = "Restored original Lighting & World visuals.", Duration = 2.5 })
 	end,
 })
+end)()
 
 local CardCamera = ViewTab:CreateCard({
 	Title = "Camera View",
