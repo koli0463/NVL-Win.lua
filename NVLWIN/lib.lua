@@ -1666,7 +1666,7 @@ function MemoryUI:OpenSubSettings(config)
 	Create("UICorner", { CornerRadius = UDim.new(0, 4), Parent = ModeBtn })
 	Create("UIStroke", { Parent = ModeBtn, Color = Color3.fromRGB(30, 32, 38), Thickness = 1 })
 
-	local modes = { "Hold", "Toggle", "Always" }
+	local modes = { "Hold", "Toggle", "Always", "Off" }
 	local mIdx = table.find(modes, curMode) or 1
 	ModeBtn.MouseButton1Click:Connect(function()
 		mIdx = (mIdx % #modes) + 1
