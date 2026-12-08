@@ -8777,10 +8777,12 @@ CardSelfEffects:CreateDropdown({
 		end)
 	end
 
-	local _scale_base_cache = { char_ref = nil, parts = {}, accessories = {}, humScales = {} }
+	local _scale_base_cache = { char_ref = nil, parts = {}, accessories = {}, humScales = {}, baseHipHeight = nil, applied = false }
 	local _wl_scale_rebuild_token = 0
 	_reset_scale_base_cache = function()
 		_scale_base_cache.char_ref = nil
+		_scale_base_cache.baseHipHeight = nil
+		_scale_base_cache.applied = false
 		table.clear(_scale_base_cache.parts)
 		table.clear(_scale_base_cache.accessories)
 		table.clear(_scale_base_cache.humScales)
@@ -8792,10 +8794,30 @@ CardSelfEffects:CreateDropdown({
 		local char = lp and lp.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if not char or not hum then return end
+
+		local sc = BodySystemState.Scales or { Height = 1, Width = 1, Depth = 1, Head = 1 }
+		local hS = tonumber(sc.Height) or 1
+		local wS = tonumber(sc.Width) or 1
+		local dS = tonumber(sc.Depth) or 1
+		local hdS = tonumber(sc.Head) or 1
+		local isNeutral = (
+			math.abs(hS - 1) <= 0.001
+			and math.abs(wS - 1) <= 0.001
+			and math.abs(dS - 1) <= 0.001
+			and math.abs(hdS - 1) <= 0.001
+			and sc.BodyType == nil
+			and sc.Proportion == nil
+		)
+		-- Never touch an unscaled character (e.g. during LoadConfig("Silent") at startup)
+		if isNeutral and not _scale_base_cache.applied then
+			return
+		end
+
 		SnapshotOriginalAvatar()
 
 		if _scale_base_cache.char_ref ~= char then
 			_scale_base_cache.char_ref = char
+			_scale_base_cache.baseHipHeight = hum.HipHeight
 			table.clear(_scale_base_cache.parts)
 			table.clear(_scale_base_cache.accessories)
 			table.clear(_scale_base_cache.humScales)
@@ -8829,11 +8851,7 @@ CardSelfEffects:CreateDropdown({
 			end
 		end
 
-		local sc = BodySystemState.Scales or { Height = 1, Width = 1, Depth = 1, Head = 1 }
-		local hS = tonumber(sc.Height) or 1
-		local wS = tonumber(sc.Width) or 1
-		local dS = tonumber(sc.Depth) or 1
-		local hdS = tonumber(sc.Head) or 1
+		_scale_base_cache.applied = not isNeutral
 
 		-- 1. Scale Body Parts & Rig Attachments (preserving modded skin proportions)
 		for partName, baseInfo in pairs(_scale_base_cache.parts) do
@@ -9007,32 +9025,16 @@ CardSelfEffects:CreateDropdown({
 				pcall(function() hrp.CFrame = hrp.CFrame + Vector3.new(0, deltaLift + 0.02, 0) end)
 			end
 		else
-			local lt = char:FindFirstChild("LowerTorso")
-			local uLeg = char:FindFirstChild("LeftUpperLeg") or char:FindFirstChild("RightUpperLeg")
-			local lLeg = char:FindFirstChild("LeftLowerLeg") or char:FindFirstChild("RightLowerLeg")
-			local foot = char:FindFirstChild("LeftFoot") or char:FindFirstChild("RightFoot")
-			local side = char:FindFirstChild("LeftUpperLeg") and "Left" or "Right"
-			if hrp and lt and uLeg and lLeg and foot then
-				local rH = hrp:FindFirstChild("RootRigAttachment")
-				local rL = lt:FindFirstChild("RootRigAttachment")
-				local hL = lt:FindFirstChild(side .. "HipRigAttachment")
-				local hU = uLeg:FindFirstChild(side .. "HipRigAttachment")
-				local kU = uLeg:FindFirstChild(side .. "KneeRigAttachment")
-				local kL = lLeg:FindFirstChild(side .. "KneeRigAttachment")
-				local aL = lLeg:FindFirstChild(side .. "AnkleRigAttachment")
-				local aF = foot:FindFirstChild(side .. "AnkleRigAttachment")
-				if rH and rL and hL and hU and kU and kL and aL and aF then
-					local legLen = math.abs(hU.Position.Y - kU.Position.Y) + math.abs(kL.Position.Y - aL.Position.Y) + math.abs(aF.Position.Y - (-foot.Size.Y * 0.5))
-					local torsoOffset = rL.Position.Y - hL.Position.Y
-					local hrpToRoot = hrp.Size.Y * 0.5 + rH.Position.Y
-					local targetHip = (legLen + torsoOffset) - hrpToRoot
-					if targetHip > 0.2 and targetHip < 25 then
-						local deltaLift = targetHip - hum.HipHeight
-						hum.HipHeight = targetHip
-						if deltaLift > 0.05 and hum.FloorMaterial ~= Enum.Material.Air then
-							pcall(function() hrp.CFrame = hrp.CFrame + Vector3.new(0, deltaLift + 0.02, 0) end)
-						end
-					end
+			-- Scale HipHeight strictly relative to the character's current baseHipHeight so tall characters
+			-- grow taller when Height > 1, shrink when Height < 1, and restore 1:1 when Height == 1.
+			local baseHip = _scale_base_cache.baseHipHeight
+			if baseHip and baseHip > 0.1 then
+				local hrpHalfY = (hrp and (hrp.Size.Y * 0.5)) or 0
+				local targetHip = math.clamp((baseHip + hrpHalfY) * hS - hrpHalfY, 0.2, 25)
+				local deltaLift = targetHip - hum.HipHeight
+				hum.HipHeight = targetHip
+				if hrp and deltaLift > 0.05 and hum.FloorMaterial ~= Enum.Material.Air then
+					pcall(function() hrp.CFrame = hrp.CFrame + Vector3.new(0, deltaLift + 0.02, 0) end)
 				end
 			end
 
