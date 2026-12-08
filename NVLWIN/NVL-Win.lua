@@ -6004,82 +6004,221 @@ CardSelfEffects:CreateDropdown({
 			recalculate_and_fix_hipheight(char)
 			realign_and_rebuild_layered_clothing(char)
 		else
-			-- [FIX RACE CONDITION]: Tải và áp dụng các gói Limbs (Torso, LeftArm, RightArm, LeftLeg, RightLeg),
-			-- đồng thời khôi phục đầy đủ WrapTarget cho các Limb mặc định (pId == 0)
-			for lKey, pId in pairs(limbAssetIds) do
-				if pId and pId > 0 then
-					if lKey == "RightLeg" and (is_korblox_skin or pId == 139607718 or pId == 139607671) then
-						apply_v2uni_korblox(char)
-					else
-						task.spawn(function()
-							local res = cached_get_obj(pId)
-							if current_token ~= apply_token or not char or not char.Parent then return end
-							if res and #res > 0 then
-								local pkgParts = extract_r15_package_parts(res[1])
-								for _, child in ipairs(pkgParts) do
-									local charPart = char:FindFirstChild(child.Name)
-									if charPart and charPart:IsA("MeshPart") then
-										sync_package_limb_meshpart(charPart, child, is_korblox_skin, is_headless)
+			-- [HIGH-FIDELITY R15 ENGINE]: Use CreateHumanoidModelFromDescription first so tall UGC bundles
+			-- (BodyTypeScale=1 / ProportionScale / custom BodyScales), Dynamic Heads (MeshPart + WrapTarget),
+			-- and Layered Shoes/Clothing cages match Roblox's C++ Humanoid pipeline 1:1!
+			local r15_generated_model = nil
+			local ok_gen, genModel = pcall(function()
+				return game:GetService("Players"):CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R15)
+			end)
+			if ok_gen and genModel and current_token == apply_token and char and char.Parent then
+				r15_generated_model = genModel
+				for _, srcPart in ipairs(genModel:GetChildren()) do
+					if srcPart:IsA("MeshPart") and srcPart.Name ~= "HumanoidRootPart" then
+						local dstPart = char:FindFirstChild(srcPart.Name)
+						if dstPart and dstPart:IsA("MeshPart") then
+							pcall(function() dstPart:ApplyMesh(srcPart) end)
+							if dstPart.MeshId ~= srcPart.MeshId then
+								pcall(function() dstPart.MeshId = srcPart.MeshId end)
+							end
+							pcall(function() dstPart.TextureID = srcPart.TextureID or "" end)
+							dstPart.Size = srcPart.Size
+							local dstOrig = dstPart:FindFirstChild("OriginalSize") or Instance.new("Vector3Value", dstPart)
+							dstOrig.Name = "OriginalSize"
+							local srcOrig = srcPart:FindFirstChild("OriginalSize")
+							dstOrig.Value = (srcOrig and srcOrig:IsA("Vector3Value") and srcOrig.Value) or srcPart.Size
+
+							for _, oldCh in ipairs(dstPart:GetChildren()) do
+								if oldCh:IsA("FaceControls") or oldCh:IsA("SurfaceAppearance") then
+									safe_destroy_item(oldCh)
+								end
+							end
+							local hasWt = false
+							for _, child in ipairs(srcPart:GetChildren()) do
+								if child:IsA("Attachment") then
+									local origAtt = child:FindFirstChild("OriginalPosition")
+									local origPos = (origAtt and origAtt:IsA("Vector3Value") and origAtt.Value) or child.CFrame.Position
+									setRigAttachment(dstPart, child.Name, child.CFrame, origPos)
+								elseif child:IsA("WrapTarget") then
+									hasWt = true
+									pcall(function()
+										local oldWt = dstPart:FindFirstChildOfClass("WrapTarget")
+										if oldWt then safe_destroy_item(oldWt) end
+										child:Clone().Parent = dstPart
+									end)
+								elseif child:IsA("FaceControls") or child:IsA("SurfaceAppearance") then
+									pcall(function() child:Clone().Parent = dstPart end)
+								end
+							end
+							if not hasWt and not dstPart:FindFirstChildOfClass("WrapTarget") then
+								local defLimb = default_avatar_state.limbs and default_avatar_state.limbs[dstPart.Name]
+								if defLimb and defLimb.wrapTargetClone then
+									pcall(function() defLimb.wrapTargetClone:Clone().Parent = dstPart end)
+								end
+							end
+							if partColorMap[dstPart.Name] then
+								pcall(function() dstPart.Color = partColorMap[dstPart.Name] end)
+							end
+							if is_korblox_skin and (dstPart.Name == "RightLowerLeg" or dstPart.Name == "RightFoot") then
+								dstPart.Transparency = 1
+							elseif dstPart.Name == "Head" and is_headless then
+								dstPart.Transparency = 1
+							else
+								dstPart.Transparency = 0
+							end
+						end
+					end
+				end
+
+				-- Sync Humanoid scale NumberValues & exact C++ HipHeight from generated model
+				local genHum = genModel:FindFirstChildOfClass("Humanoid")
+				if genHum then
+					for _, nvName in ipairs({ "BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale", "BodyProportionScale", "BodyTypeScale" }) do
+						local srcNv = genHum:FindFirstChild(nvName)
+						if srcNv and srcNv:IsA("NumberValue") then
+							local dstNv = humanoid:FindFirstChild(nvName) or Instance.new("NumberValue", humanoid)
+							dstNv.Name = nvName
+							dstNv.Value = srcNv.Value
+						end
+					end
+				end
+
+				align_joints(char, genModel)
+				if is_korblox_skin then
+					apply_v2uni_korblox(char)
+				end
+
+				if genHum and genHum.HipHeight and genHum.HipHeight > 0.3 then
+					local hrp = char:FindFirstChild("HumanoidRootPart")
+					local deltaLift = genHum.HipHeight - humanoid.HipHeight
+					humanoid.HipHeight = genHum.HipHeight
+					if hrp and deltaLift > 0.05 and humanoid.FloorMaterial ~= Enum.Material.Air then
+						pcall(function() hrp.CFrame = hrp.CFrame + Vector3.new(0, deltaLift + 0.05, 0) end)
+					end
+				else
+					recalculate_and_fix_hipheight(char)
+				end
+			else
+				-- Fallback: Tải và áp dụng các gói Limbs qua cached_get_obj
+				for lKey, pId in pairs(limbAssetIds) do
+					if pId and pId > 0 then
+						if lKey == "RightLeg" and (is_korblox_skin or pId == 139607718 or pId == 139607671) then
+							apply_v2uni_korblox(char)
+						else
+							task.spawn(function()
+								local res = cached_get_obj(pId)
+								if current_token ~= apply_token or not char or not char.Parent then return end
+								if res and #res > 0 then
+									local pkgParts = extract_r15_package_parts(res[1])
+									for _, child in ipairs(pkgParts) do
+										local charPart = char:FindFirstChild(child.Name)
+										if charPart and charPart:IsA("MeshPart") then
+											sync_package_limb_meshpart(charPart, child, is_korblox_skin, is_headless)
+										end
+									end
+									align_joints(char, nil)
+									if is_korblox_skin then
+										apply_v2uni_korblox(char)
+									end
+									recalculate_and_fix_hipheight(char)
+									realign_and_rebuild_layered_clothing(char)
+								end
+							end)
+						end
+					elseif default_avatar_state.limbs and limbPartMapping[lKey] then
+						for _, partName in ipairs(limbPartMapping[lKey]) do
+							local defLimb = default_avatar_state.limbs[partName]
+							local charPart = char:FindFirstChild(partName)
+							if defLimb and charPart and charPart:IsA("MeshPart") then
+								if defLimb.meshClone then
+									pcall(function() charPart:ApplyMesh(defLimb.meshClone) end)
+								end
+								charPart.MeshId = defLimb.meshId
+								charPart.TextureID = defLimb.textureId
+								local baseS = defLimb.origSize or defLimb.size or charPart.Size
+								local scaledS = Vector3.new(baseS.X * wScale, baseS.Y * hScale, baseS.Z * dScale)
+								charPart.Size = scaledS
+								local orig = charPart:FindFirstChild("OriginalSize")
+								if orig and orig:IsA("Vector3Value") then orig.Value = scaledS end
+
+								if defLimb.wrapTargetClone then
+									pcall(function()
+										local oldWt = charPart:FindFirstChildOfClass("WrapTarget")
+										if oldWt then safe_destroy_item(oldWt) end
+										defLimb.wrapTargetClone:Clone().Parent = charPart
+									end)
+								end
+
+								if defLimb.attachments then
+									for attName, cf in pairs(defLimb.attachments) do
+										local origP = (defLimb.attachmentOrigins and defLimb.attachmentOrigins[attName]) or cf.Position
+										local scaledPos = Vector3.new(origP.X * wScale, origP.Y * hScale, origP.Z * dScale)
+										local scaledCf = (cf - cf.Position) + scaledPos
+										setRigAttachment(charPart, attName, scaledCf, scaledPos)
 									end
 								end
-								align_joints(char, nil)
-								if is_korblox_skin then
-									apply_v2uni_korblox(char)
+								if partColorMap[partName] then
+									pcall(function() charPart.Color = partColorMap[partName] end)
 								end
-								recalculate_and_fix_hipheight(char)
-								-- [FIX]: Ngay sau khi gói tay/chân tải xong, bắt buộc rebuild lại WrapLayer của áo đang mặc!
-								realign_and_rebuild_layered_clothing(char)
+								charPart.Transparency = 0
+							end
+						end
+						align_joints(char, nil)
+						recalculate_and_fix_hipheight(char)
+						realign_and_rebuild_layered_clothing(char)
+					end
+				end
+			end
+
+			-- If r15_generated_model succeeded, also clone its Clothing, Face & Accessories immediately (0 extra GetObjects calls!)
+			if r15_generated_model then
+				for _, item in ipairs(r15_generated_model:GetChildren()) do
+					if item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") then
+						pcall(function() item:Clone().Parent = char end)
+					elseif item:IsA("Accessory") then
+						pcall(function()
+							item.Archivable = true
+							local clonedAcc = item:Clone()
+							if clonedAcc then
+								local h = clonedAcc:FindFirstChild("Handle")
+								local wl = h and h:FindFirstChildOfClass("WrapLayer")
+								local accSpec = wl and {
+									Order = wl.Order,
+									Puffiness = wl.Puffiness,
+									IsLayered = true,
+									AccessoryType = clonedAcc.AccessoryType,
+								} or nil
+								weld_accessory_to_char(clonedAcc, char, head, accSpec, nil)
 							end
 						end)
 					end
-				elseif default_avatar_state.limbs and limbPartMapping[lKey] then
-					for _, partName in ipairs(limbPartMapping[lKey]) do
-						local defLimb = default_avatar_state.limbs[partName]
-						local charPart = char:FindFirstChild(partName)
-						if defLimb and charPart and charPart:IsA("MeshPart") then
-							if defLimb.meshClone then
-								pcall(function() charPart:ApplyMesh(defLimb.meshClone) end)
-							end
-							charPart.MeshId = defLimb.meshId
-							charPart.TextureID = defLimb.textureId
-							local baseS = defLimb.origSize or defLimb.size or charPart.Size
-							local scaledS = Vector3.new(baseS.X * wScale, baseS.Y * hScale, baseS.Z * dScale)
-							charPart.Size = scaledS
-							local orig = charPart:FindFirstChild("OriginalSize")
-							if orig and orig:IsA("Vector3Value") then orig.Value = scaledS end
-
-							-- [FIX QUAN TRỌNG]: Khôi phục lại đúng WrapTarget gốc khi preset dùng tay/chân Blocky mặc định (pId == 0)
-							if defLimb.wrapTargetClone then
-								pcall(function()
-									local oldWt = charPart:FindFirstChildOfClass("WrapTarget")
-									if oldWt then safe_destroy_item(oldWt) end
-									defLimb.wrapTargetClone:Clone().Parent = charPart
-								end)
-							end
-
-							if defLimb.attachments then
-								for attName, cf in pairs(defLimb.attachments) do
-									local origP = (defLimb.attachmentOrigins and defLimb.attachmentOrigins[attName]) or cf.Position
-									local scaledPos = Vector3.new(origP.X * wScale, origP.Y * hScale, origP.Z * dScale)
-									local scaledCf = (cf - cf.Position) + scaledPos
-									setRigAttachment(charPart, attName, scaledCf, scaledPos)
-								end
-							end
-							if partColorMap[partName] then
-								pcall(function() charPart.Color = partColorMap[partName] end)
-							end
-							charPart.Transparency = 0
-						end
-					end
-					align_joints(char, nil)
-					recalculate_and_fix_hipheight(char)
-					realign_and_rebuild_layered_clothing(char)
 				end
+				if head and not is_headless then
+					local genHead = r15_generated_model:FindFirstChild("Head")
+					local genFace = genHead and (genHead:FindFirstChild("face") or genHead:FindFirstChild("Face") or genHead:FindFirstChildOfClass("Decal"))
+					local dstFace = head:FindFirstChild("face") or head:FindFirstChild("Face")
+					if genFace and genFace:IsA("Decal") and genFace.Texture ~= "" then
+						dstFace = dstFace or Instance.new("Decal", head)
+						dstFace.Name = "face"
+						dstFace.Texture = genFace.Texture
+						dstFace.Transparency = genFace.Transparency
+					elseif dstFace and description.Head and description.Head > 0 and (not description.Face or description.Face == 0) then
+						safe_destroy_item(dstFace)
+					end
+				elseif head and is_headless then
+					local dstFace = head:FindFirstChild("face") or head:FindFirstChild("Face")
+					if dstFace then dstFace.Transparency = 1 end
+				end
+				realign_and_rebuild_layered_clothing(char)
+				safe_destroy_item(r15_generated_model)
+				r15_generated_model = true -- marker that Head, Clothing, Face & Accessories were already applied from genModel
 			end
+			char:SetAttribute("NVL_R15GenApplied", r15_generated_model == true)
 		end
 
-		-- 5. Apply Head, Dynamic Face & Headless (KHÔNG xóa WrapTarget trên Head!)
-		if head then
+		-- 5. Apply Head, Dynamic Face & Headless (KHÔNG xóa WrapTarget trên Head! Skip if already applied via R15 generated model)
+		local skipGenSteps = (not charIsR6) and (optional_source_char == nil) and (char:GetAttribute("NVL_R15GenApplied") == true)
+		if head and not skipGenSteps then
 			for _, ch in ipairs(head:GetChildren()) do
 				if ch:IsA("FaceControls") or ch:IsA("SurfaceAppearance") then
 					safe_destroy_item(ch)
@@ -6236,7 +6375,9 @@ CardSelfEffects:CreateDropdown({
 		end
 
 		-- 6. Apply Clothing (Shirt, Pants, GraphicTShirt)
-		if optional_source_char then
+		if skipGenSteps then
+			-- Already cloned 1:1 from CreateHumanoidModelFromDescription
+		elseif optional_source_char then
 			for _, item in ipairs(optional_source_char:GetChildren()) do
 				if item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") then
 					item:Clone().Parent = char
@@ -6338,7 +6479,7 @@ CardSelfEffects:CreateDropdown({
 		end
 
 		-- 7. Apply Face Decal
-		if head and not is_headless then
+		if head and not is_headless and not skipGenSteps then
 			local existingFace = head:FindFirstChild("face") or head:FindFirstChild("Face") or Instance.new("Decal", head)
 			existingFace.Name = "face"
 			existingFace.Transparency = 0
@@ -6398,7 +6539,9 @@ CardSelfEffects:CreateDropdown({
 		end
 
 		-- 8. Apply Accessories & Rebuild WrapLayers sau khi gắn xong
-		if optional_source_char then
+		if skipGenSteps then
+			-- Already welded & WrapLayer-rebuilt from CreateHumanoidModelFromDescription
+		elseif optional_source_char then
 			for _, item in ipairs(optional_source_char:GetChildren()) do
 				if item:IsA("Accessory") then
 					pcall(function()
@@ -6949,19 +7092,35 @@ CardSelfEffects:CreateDropdown({
 				if rlc then desc.RightLegColor = rlc end
 				if llc then desc.LeftLegColor = llc end
 			elseif av.bodyColors then
-				local hc = parse_color(av.bodyColors.headColorId)
-				local tc = parse_color(av.bodyColors.torsoColorId)
-				local rac = parse_color(av.bodyColors.rightArmColorId)
-				local lac = parse_color(av.bodyColors.leftArmColorId)
-				local rlc = parse_color(av.bodyColors.rightLegColorId)
-				local llc = parse_color(av.bodyColors.leftLegColorId)
+				local hc = parse_color(av.bodyColors.headColor or av.bodyColors.headColor3 or av.bodyColors.headColorId)
+				local tc = parse_color(av.bodyColors.torsoColor or av.bodyColors.torsoColor3 or av.bodyColors.torsoColorId)
+				local rac = parse_color(av.bodyColors.rightArmColor or av.bodyColors.rightArmColor3 or av.bodyColors.rightArmColorId)
+				local lac = parse_color(av.bodyColors.leftArmColor or av.bodyColors.leftArmColor3 or av.bodyColors.leftArmColorId)
+				local rlc = parse_color(av.bodyColors.rightLegColor or av.bodyColors.rightLegColor3 or av.bodyColors.rightLegColorId)
+				local llc = parse_color(av.bodyColors.leftLegColor or av.bodyColors.leftLegColor3 or av.bodyColors.leftLegColorId)
 				if hc then desc.HeadColor = hc end
 				if tc then desc.TorsoColor = tc end
 				if rac then desc.RightArmColor = rac end
 				if lac then desc.LeftArmColor = lac end
 				if rlc then desc.RightLegColor = rlc end
 				if llc then desc.LeftLegColor = llc end
+			else
+				local defSkin = Color3.fromRGB(232, 185, 149)
+				desc.HeadColor = defSkin; desc.TorsoColor = defSkin
+				desc.LeftArmColor = defSkin; desc.RightArmColor = defSkin
+				desc.LeftLegColor = defSkin; desc.RightLegColor = defSkin
 			end
+
+			if tonumber(av.shirt) and tonumber(av.shirt) > 0 then desc.Shirt = tonumber(av.shirt) end
+			if tonumber(av.pants) and tonumber(av.pants) > 0 then desc.Pants = tonumber(av.pants) end
+			if tonumber(av.graphicTShirt) and tonumber(av.graphicTShirt) > 0 then desc.GraphicTShirt = tonumber(av.graphicTShirt) end
+			if tonumber(av.face) and tonumber(av.face) > 0 then desc.Face = tonumber(av.face) end
+			if tonumber(av.head) and tonumber(av.head) > 0 then desc.Head = tonumber(av.head) end
+			if tonumber(av.torso) and tonumber(av.torso) > 0 then desc.Torso = tonumber(av.torso) end
+			if tonumber(av.leftArm) and tonumber(av.leftArm) > 0 then desc.LeftArm = tonumber(av.leftArm) end
+			if tonumber(av.rightArm) and tonumber(av.rightArm) > 0 then desc.RightArm = tonumber(av.rightArm) end
+			if tonumber(av.leftLeg) and tonumber(av.leftLeg) > 0 then desc.LeftLeg = tonumber(av.leftLeg) end
+			if tonumber(av.rightLeg) and tonumber(av.rightLeg) > 0 then desc.RightLeg = tonumber(av.rightLeg) end
 
 			local accTypeMap = {
 				Hat = Enum.AccessoryType.Hat,
@@ -6978,6 +7137,10 @@ CardSelfEffects:CreateDropdown({
 				JacketAccessory = Enum.AccessoryType.Jacket,
 				SweaterAccessory = Enum.AccessoryType.Sweater,
 				ShortsAccessory = Enum.AccessoryType.Shorts,
+				LeftShoeAccessory = Enum.AccessoryType.LeftShoe,
+				RightShoeAccessory = Enum.AccessoryType.RightShoe,
+				LeftShoe = Enum.AccessoryType.LeftShoe,
+				RightShoe = Enum.AccessoryType.RightShoe,
 				DressSkirtAccessory = Enum.AccessoryType.DressSkirt,
 				EyebrowAccessory = Enum.AccessoryType.Eyebrow,
 				EyelashAccessory = Enum.AccessoryType.Eyelash,
@@ -7051,6 +7214,15 @@ CardSelfEffects:CreateDropdown({
 	end
 
 	local rbm_desc_cache = {}
+	local function invalidate_rbm_cache(fileName)
+		if not fileName then
+			table.clear(rbm_desc_cache)
+			return
+		end
+		local clean = tostring(fileName):gsub("^[%s*⭐★]+", ""):match("([^/\\]+)$") or tostring(fileName)
+		if not clean:match("%.rbm$") then clean = clean .. ".rbm" end
+		rbm_desc_cache[clean] = nil
+	end
 	local function load_description_from_rbm(target_str)
 		if not target_str or target_str == "" then return nil end
 		local raw = tostring(target_str):gsub("^[%s*⭐★]+", "")
@@ -7228,6 +7400,8 @@ CardSelfEffects:CreateDropdown({
 			[Enum.AccessoryType.Jacket] = "Jacket",
 			[Enum.AccessoryType.Sweater] = "Sweater",
 			[Enum.AccessoryType.Shorts] = "Shorts",
+			[Enum.AccessoryType.LeftShoe] = "LeftShoe",
+			[Enum.AccessoryType.RightShoe] = "RightShoe",
 			[Enum.AccessoryType.DressSkirt] = "Dress",
 			[Enum.AccessoryType.Eyebrow] = "Eyebrow",
 			[Enum.AccessoryType.Eyelash] = "Eyelash",
@@ -7248,6 +7422,8 @@ CardSelfEffects:CreateDropdown({
 			[Enum.AccessoryType.Jacket] = "JacketAccessory",
 			[Enum.AccessoryType.Sweater] = "SweaterAccessory",
 			[Enum.AccessoryType.Shorts] = "ShortsAccessory",
+			[Enum.AccessoryType.LeftShoe] = "LeftShoeAccessory",
+			[Enum.AccessoryType.RightShoe] = "RightShoeAccessory",
 			[Enum.AccessoryType.DressSkirt] = "DressSkirtAccessory",
 			[Enum.AccessoryType.Eyebrow] = "EyebrowAccessory",
 			[Enum.AccessoryType.Eyelash] = "EyelashAccessory",
@@ -7259,6 +7435,7 @@ CardSelfEffects:CreateDropdown({
 			["FrontAccessory"] = "Front", ["BackAccessory"] = "Back", ["WaistAccessory"] = "Waist",
 			["TShirtAccessory"] = "3D-TShirt", ["ShirtAccessory"] = "3D-Shirt", ["PantsAccessory"] = "3D-Pants",
 			["JacketAccessory"] = "Jacket", ["SweaterAccessory"] = "Sweater", ["ShortsAccessory"] = "Shorts",
+			["LeftShoeAccessory"] = "LeftShoe", ["RightShoeAccessory"] = "RightShoe",
 			["DressSkirtAccessory"] = "Dress", ["EyebrowAccessory"] = "Eyebrow", ["EyelashAccessory"] = "Eyelash",
 			["Shirt"] = "Shirt", ["Pants"] = "Pants", ["TShirt"] = "T-Shirt",
 			["Face"] = "Face", ["Head"] = "Head", ["Torso"] = "Torso",
@@ -7324,17 +7501,34 @@ CardSelfEffects:CreateDropdown({
 			return (fallback and fallback ~= "" and fallback) or ("Asset_" .. tostring(num))
 		end
 
-		-- Extract complete Outfit from any Character Model (Supports both R15 and R6)
-		local function extract_character_outfit(targetChar, targetPlr)
-			if not targetChar or not targetChar:IsA("Model") then return nil, nil, {}, "", {} end
-			local hum = targetChar:FindFirstChildOfClass("Humanoid")
-			if not hum then return nil, nil, {}, "", {} end
+		-- Extract complete Outfit from any Character Model (Supports both R15 and R6, plus optional overrideBaseDesc & serverOnly)
+		local function extract_character_outfit(targetChar, targetPlr, overrideBaseDesc, serverOnly)
+			if not targetChar and not overrideBaseDesc then return nil, nil, {}, "", {} end
+			local hum = targetChar and targetChar:IsA("Model") and targetChar:FindFirstChildOfClass("Humanoid") or nil
+			if not hum and not overrideBaseDesc then return nil, nil, {}, "", {} end
 
-			targetPlr = targetPlr or game:GetService("Players"):GetPlayerFromCharacter(targetChar)
+			targetPlr = targetPlr or (targetChar and game:GetService("Players"):GetPlayerFromCharacter(targetChar)) or nil
 
-			local ok, desc = pcall(function() return hum:GetAppliedDescription() end)
-			local has_items = ok and desc and (#desc:GetAccessories(true) > 0 or (desc.Shirt and desc.Shirt > 0) or (desc.Pants and desc.Pants > 0))
-			if (not ok or not desc or not has_items) and targetPlr then
+			local desc = nil
+			local ok = false
+			if overrideBaseDesc and typeof(overrideBaseDesc) == "Instance" and overrideBaseDesc:IsA("HumanoidDescription") then
+				local okClone, cloned = pcall(function() return overrideBaseDesc:Clone() end)
+				if okClone and cloned then
+					desc = cloned
+					ok = true
+				end
+			end
+			if not desc and hum then
+				ok, desc = pcall(function() return hum:GetAppliedDescription() end)
+			end
+			local has_items = ok and desc and (
+				#desc:GetAccessories(true) > 0
+				or (desc.Shirt and desc.Shirt > 0)
+				or (desc.Pants and desc.Pants > 0)
+				or (desc.Torso and desc.Torso > 0)
+				or (desc.Head and desc.Head > 0)
+			)
+			if (not ok or not desc or not has_items) and targetPlr and not overrideBaseDesc then
 				pcall(function()
 					local Players = game:GetService("Players")
 					local pdesc = Players:GetHumanoidDescriptionFromUserId(targetPlr.UserId)
@@ -7344,6 +7538,8 @@ CardSelfEffects:CreateDropdown({
 			if not desc then
 				desc = Instance.new("HumanoidDescription")
 			end
+
+			if targetChar and not serverOnly then
 
 			local charShirt = targetChar:FindFirstChildOfClass("Shirt")
 			local charPants = targetChar:FindFirstChildOfClass("Pants")
@@ -7482,6 +7678,7 @@ CardSelfEffects:CreateDropdown({
 				if not desc.JumpAnimation or desc.JumpAnimation == 0 then desc.JumpAnimation = extractSlotId("jump") or 10921242013 end
 				if not desc.FallAnimation or desc.FallAnimation == 0 then desc.FallAnimation = extractSlotId("fall") or 10921241244 end
 			end
+			end -- end if targetChar and not serverOnly
 
 			local rbmAssets = {}
 			local inspectList = {}
@@ -7545,23 +7742,20 @@ CardSelfEffects:CreateDropdown({
 			-- 3. Accessories (Sync live character accessories, WrapLayer order/puffiness, and accurate layered types)
 			local combinedAccSpecs = {}
 			local char_accessories_by_id = {}
-			for _, item in ipairs(targetChar:GetChildren()) do
-				if item:IsA("Accessory") then
-					local aid = tonumber(item:GetAttribute("AssetId") or item:GetAttribute("NVL_Wardrobe_ID"))
-					local handle = item:FindFirstChild("Handle")
-					if not aid and handle then
-						local sm = handle:FindFirstChildOfClass("SpecialMesh")
-						if sm and sm.MeshId ~= "" then aid = tonumber(sm.MeshId:match("%d+"))
-						elseif handle:IsA("MeshPart") and handle.MeshId ~= "" then aid = tonumber(handle.MeshId:match("%d+")) end
-					end
-					if aid then
-						char_accessories_by_id[aid] = item
+			if targetChar and not serverOnly then
+				for _, item in ipairs(targetChar:GetChildren()) do
+					if item:IsA("Accessory") then
+						local aid = tonumber(item:GetAttribute("AssetId") or item:GetAttribute("NVL_Wardrobe_ID"))
+						if aid then
+							char_accessories_by_id[aid] = item
+						end
 					end
 				end
 			end
 
 			local ok_acc, accs = pcall(function() return desc:GetAccessories(true) end)
-			if ok_acc and type(accs) == "table" and #accs > 0 then
+			local hasDescAccs = (ok_acc and type(accs) == "table" and #accs > 0)
+			if hasDescAccs then
 				for _, a in ipairs(accs) do
 					local rbmName = ENUM_TO_RBM_NAME[a.AccessoryType] or "Hat"
 					local tag = ENUM_TO_SHORT_TAG[a.AccessoryType] or "Acc"
@@ -7583,12 +7777,16 @@ CardSelfEffects:CreateDropdown({
 				end
 			end
 
+			if targetChar and not serverOnly then
 			for _, item in ipairs(targetChar:GetChildren()) do
 				if item:IsA("Accessory") then
 					local rawName = clean_item_name(item.Name)
-					local aid = tonumber(item:GetAttribute("AssetId") or item:GetAttribute("NVL_Wardrobe_ID"))
+					local explicitAid = tonumber(item:GetAttribute("AssetId") or item:GetAttribute("NVL_Wardrobe_ID"))
+					local aid = explicitAid
 					local handle = item:FindFirstChild("Handle")
-					if not aid and handle then
+					-- NEVER scrape Handle.MeshId when desc:GetAccessories(true) already supplied real Catalog AssetIds!
+					-- Handle.MeshId is a raw mesh ID, not a Catalog Accessory ID, and would pollute .rbm files.
+					if not aid and not hasDescAccs and handle then
 						local sm = handle:FindFirstChildOfClass("SpecialMesh")
 						if sm and sm.MeshId ~= "" then aid = tonumber(sm.MeshId:match("%d+"))
 						elseif handle:IsA("MeshPart") and handle.MeshId ~= "" then aid = tonumber(handle.MeshId:match("%d+")) end
@@ -7649,6 +7847,7 @@ CardSelfEffects:CreateDropdown({
 					end
 				end
 			end
+			end -- end if targetChar and not serverOnly
 			if #combinedAccSpecs > 0 and desc.SetAccessories then
 				pcall(function() desc:SetAccessories(combinedAccSpecs, true) end)
 			end
@@ -8398,10 +8597,12 @@ CardSelfEffects:CreateDropdown({
 		end
 	end
 
+	local _reset_scale_base_cache = nil
 	local function ApplyHumanoidDescriptionToLocal(desc, labelText)
 		if not desc then return end
 		flags["custom_character"] = true
 		BodySystemState.LastDescription = desc
+		if _reset_scale_base_cache then _reset_scale_base_cache() end
 		if apply_custom_character then
 			apply_custom_character(desc)
 		end
@@ -8541,6 +8742,10 @@ CardSelfEffects:CreateDropdown({
 	end
 
 	local _scale_base_cache = { char_ref = nil, parts = {} }
+	_reset_scale_base_cache = function()
+		_scale_base_cache.char_ref = nil
+		table.clear(_scale_base_cache.parts)
+	end
 	local _material_base_cache = { char_ref = nil, parts = {} }
 
 	local function ApplyClientBodyScales()
@@ -8737,14 +8942,29 @@ CardSelfEffects:CreateDropdown({
 		return desc, nil
 	end
 
-	local function ScanRbmFolder(subFolders, includeCloud)
+	local function ScanRbmFolder(subFolders, includeCloud, prependNone)
 		local list = {}
 		local seen = {}
+		if prependNone then
+			seen["None"] = true
+			table.insert(list, "None")
+		end
 		if listfiles and isfolder and type(subFolders) == "table" then
 			for _, sub in ipairs(subFolders) do
-				local dir = BASE_DIR .. "/" .. sub
+				local dir = (sub:find(BASE_DIR, 1, true) == 1) and sub or (BASE_DIR .. "/" .. sub)
 				if isfolder(dir) then
 					local ok, files = pcall(listfiles, dir)
+					if ok and type(files) == "table" then
+						for _, fp in ipairs(files) do
+							local fn = tostring(fp):match("([^/\\]+)$")
+							if fn and fn:match("%.rbm$") and not seen[fn] then
+								seen[fn] = true
+								table.insert(list, fn)
+							end
+						end
+					end
+				elseif isfolder(sub) then
+					local ok, files = pcall(listfiles, sub)
 					if ok and type(files) == "table" then
 						for _, fp in ipairs(files) do
 							local fn = tostring(fp):match("([^/\\]+)$")
@@ -8786,22 +9006,27 @@ CardSelfEffects:CreateDropdown({
 		local fn = tostring(customTag or cleanQuery):gsub("[^%w_%-]", "_") .. "_" .. tostring(uid) .. ".rbm"
 		if writefile then
 			EnsureFolders()
-			local payload = { userId = uid, name = cleanQuery, avatarData = { bodyColors = {
-				headColor = c3_to_hex(desc.HeadColor), torsoColor = c3_to_hex(desc.TorsoColor),
-				leftArmColor = c3_to_hex(desc.LeftArmColor), rightArmColor = c3_to_hex(desc.RightArmColor),
-				leftLegColor = c3_to_hex(desc.LeftLegColor), rightLegColor = c3_to_hex(desc.RightLegColor),
-			} } }
-			pcall(writefile, BASE_DIR .. "/" .. targetSubFolder .. "/" .. fn, HttpService:JSONEncode(payload))
+			local _, rbmPayload = extract_character_outfit(nil, nil, desc, true)
+			if rbmPayload then
+				rbmPayload.userId = uid
+				rbmPayload.name = cleanQuery
+			end
+			invalidate_rbm_cache(fn)
+			pcall(writefile, BASE_DIR .. "/" .. targetSubFolder .. "/" .. fn, HttpService:JSONEncode(rbmPayload))
 			MemoryUI:Notify({ Title = "Custom Character", Content = "Saved " .. fn .. " to " .. targetSubFolder, Duration = 2.5 })
 			return true
 		end
 		return false
 	end
 
-	local function ExtractCharacterToRbm(targetPlayerOrChar)
+	local function ExtractCharacterToRbm(targetPlayerOrChar, overrideDesc, serverOnly)
 		local targetChar = typeof(targetPlayerOrChar) == "Instance" and (targetPlayerOrChar:IsA("Player") and targetPlayerOrChar.Character or targetPlayerOrChar) or nil
-		local targetPlr = typeof(targetPlayerOrChar) == "Instance" and (targetPlayerOrChar:IsA("Player") and targetPlayerOrChar or Players:GetPlayerFromCharacter(targetChar)) or nil
-		local desc, rbmData, inspectList, _, nameToId = extract_character_outfit(targetChar, targetPlr)
+		local targetPlr = typeof(targetPlayerOrChar) == "Instance" and (targetPlayerOrChar:IsA("Player") and targetPlayerOrChar or (targetChar and Players:GetPlayerFromCharacter(targetChar))) or nil
+		local desc, rbmData, inspectList, _, nameToId = extract_character_outfit(targetChar, targetPlr, overrideDesc, serverOnly)
+		if rbmData and targetPlr then
+			rbmData.userId = targetPlr.UserId
+			rbmData.name = targetPlr.Name
+		end
 		return desc, rbmData, inspectList or {}, nameToId or {}
 	end
 
@@ -10749,7 +10974,7 @@ CardSelfEffects:CreateDropdown({
 		IdPlusNameInput = "",
 		IdPlusCsvInput = "",
 		CopierLivePlayer = "You",
-		CopierSkinSource = "Client",
+		CopierSkinSource = "Server",
 		CopierClientDesc = nil,
 		CopierServerDesc = nil,
 		CopierClientItems = nil,
@@ -10844,9 +11069,17 @@ CardSelfEffects:CreateDropdown({
 					return
 				end
 			end
-			if CustomCharState.CopierLivePlayer ~= "" and CustomCharState.CopierLivePlayer ~= "No other players" then
-				CopyOutfitFromPlayer(CustomCharState.CopierLivePlayer)
-			elseif CustomCharState.CopierLastDesc then
+			local targetName = CustomCharState.CopierLivePlayer
+			local targetPlr = (targetName == "You") and lp or (targetName ~= "" and targetName ~= "No other players" and Players:FindFirstChild(targetName)) or nil
+			if targetPlr and targetPlr.Character and getgenv()._NVL_BuildCopierOutfitBySource then
+				local srcMode = CustomCharState.CopierSkinSource or "Server"
+				local desc = getgenv()._NVL_BuildCopierOutfitBySource(targetPlr, srcMode)
+				if desc then
+					ApplyHumanoidDescriptionToLocal(desc, tostring(targetName) .. " [" .. srcMode .. "]")
+					return
+				end
+			end
+			if CustomCharState.CopierLastDesc then
 				ApplyHumanoidDescriptionToLocal(CustomCharState.CopierLastDesc, "Copier Outfit")
 			end
 		end
@@ -11302,137 +11535,239 @@ CardSelfEffects:CreateDropdown({
 		},
 	})
 
-	-- [Mode 6: Ingame Copier]
-	local _local_server_desc_cache = nil
-	local function GetLocalSkinSourceStatus()
-		local reasons = {}
-		if flags["custom_character"] or active_custom_desc ~= nil then
-			table.insert(reasons, "Custom Character")
-		end
-		if WardrobeState and WardrobeState.Enabled then
-			table.insert(reasons, "Wardrobe")
-		end
-		if BodySystemState.Korblox or flags["misc_korblox"] then
-			table.insert(reasons, "Korblox")
-		end
-		if BodySystemState.Headless then
-			table.insert(reasons, "Headless")
-		end
-		if BodySystemState.Material and BodySystemState.Material ~= "SmoothPlastic" then
-			table.insert(reasons, "Material:" .. tostring(BodySystemState.Material))
-		end
-		if BodySystemState.Scales then
-			local sc = BodySystemState.Scales
-			if sc.Height ~= 1 or sc.Width ~= 1 or sc.Depth ~= 1 or sc.Head ~= 1 then
-				table.insert(reasons, "BodyScales")
-			end
-		end
-
-		-- Also compare live Character clothing/accessories against Server HumanoidDescription if no flag is set
-		if #reasons == 0 and lp and lp.Character then
-			if not _local_server_desc_cache then
-				pcall(function()
-					_local_server_desc_cache = Players:GetHumanoidDescriptionFromUserIdAsync(lp.UserId)
-				end)
-			end
-			if _local_server_desc_cache then
-				local liveDesc = extract_character_outfit(lp.Character, lp)
-				if liveDesc then
-					if liveDesc.Shirt ~= _local_server_desc_cache.Shirt or liveDesc.Pants ~= _local_server_desc_cache.Pants then
-						table.insert(reasons, "Client Clothing")
-					else
-						local okL, accL = pcall(function() return liveDesc:GetAccessories(true) end)
-						local okS, accS = pcall(function() return _local_server_desc_cache:GetAccessories(true) end)
-						if okL and okS and #accL ~= #accS then
-							table.insert(reasons, "Client Accessories")
-						end
-					end
-				end
-			end
-		end
-
-		if #reasons > 0 then
-			return "Client", table.concat(reasons, ", ")
-		end
-		return "Server", "Original Avatar"
-	end
-
-	local SetSkinSourceSelectorVisible = nil
+	-- [Mode 6: Ingame Copier — Server In-Game Skin vs Client Custom Scale + Wardrobe Merged .rbm]
 	local RefreshCopierPlayerData = nil
-	local _server_desc_cache = {}
-	local CheckPlayerServerVsClientSkin = nil
+	local BuildCopierOutfitBySource = nil
 	;(function()
-	local function BuildItemsFromDesc(desc)
-		local list, map = {}, {}
-		if not desc then return { "[Empty]" }, {} end
-		local function push(tag, id)
-			local n = tonumber(id)
-			if n and n > 0 then
-				local label = tag .. " (" .. tostring(n) .. ")"
-				table.insert(list, label)
-				map[label] = tostring(n)
-			end
+	local WARDROBE_SLOT_TO_ACC_ENUM = {
+		["Head"] = Enum.AccessoryType.Hat,
+		["Face"] = Enum.AccessoryType.Face,
+		["Neck"] = Enum.AccessoryType.Neck,
+		["Shoulder"] = Enum.AccessoryType.Shoulder,
+		["Front"] = Enum.AccessoryType.Front,
+		["Back"] = Enum.AccessoryType.Back,
+		["Waist"] = Enum.AccessoryType.Waist,
+		["Gear"] = Enum.AccessoryType.Hat,
+		["Hair"] = Enum.AccessoryType.Hair,
+		["Dresses & Skirts"] = Enum.AccessoryType.DressSkirt,
+		["Bottoms"] = Enum.AccessoryType.Pants,
+	}
+
+	-- Extract pure Server-worn outfit (Humanoid:GetAppliedDescription() replicated by the game server; NEVER Roblox.com web profile!)
+	local function ExtractPureServerOutfit(targetPlr)
+		if not targetPlr or not targetPlr.Character then
+			return nil, nil, { "[Empty]" }, {}
 		end
-		push("Shirt", desc.Shirt)
-		push("Pants", desc.Pants)
-		push("T-Shirt", desc.GraphicTShirt)
-		push("Face", desc.Face)
-		push("Head", desc.Head)
-		local okAcc, accs = pcall(function() return desc:GetAccessories(true) end)
-		if okAcc and type(accs) == "table" then
-			for _, a in ipairs(accs) do
-				push("Acc", a.AssetId)
-			end
+		local char = targetPlr.Character
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local okHd, serverHd = pcall(function() return hum and hum:GetAppliedDescription() end)
+		if okHd and serverHd then
+			local desc, rbmData, inspectList, nameToId = ExtractCharacterToRbm(targetPlr, serverHd, true)
+			if not inspectList or #inspectList == 0 then inspectList = { "[Empty]" } end
+			return desc, rbmData, inspectList, nameToId
 		end
-		if #list == 0 then list = { "[Empty]" } end
-		return list, map
+		local desc, rbmData, inspectList, nameToId = ExtractCharacterToRbm(targetPlr, nil, false)
+		if not inspectList or #inspectList == 0 then inspectList = { "[Empty]" } end
+		return desc, rbmData, inspectList, nameToId
 	end
 
-	CheckPlayerServerVsClientSkin = function(targetPlr)
+	-- Build complete Merged Client Outfit: Base Outfit + NVL-Win Body Scales / SkinColor / Korblox / Headless + Active Wardrobe Assets
+	local function BuildMergedClientOutfit(targetPlr)
 		if not targetPlr or not targetPlr.Character then
-			return false, nil, nil, {}, {}, {}, {}
+			return nil, nil, { "[Empty]" }, {}
 		end
-		local clientDesc, clientRbm, clientList, clientMap = ExtractCharacterToRbm(targetPlr)
-		if targetPlr == lp and active_custom_desc and (flags["custom_character"] or CustomCharState.Enabled) then
-			clientDesc = active_custom_desc
+		local char = targetPlr.Character
+		local baseDesc = nil
+
+		if targetPlr == lp and (flags["custom_character"] or CustomCharState.Enabled) and active_custom_desc then
+			pcall(function() baseDesc = active_custom_desc:Clone() end)
 		end
-		local srvDesc = _server_desc_cache[targetPlr.UserId]
-		if not srvDesc then
-			local okD, resD = pcall(function() return Players:GetHumanoidDescriptionFromUserIdAsync(targetPlr.UserId) end)
-			if okD and resD then
-				srvDesc = resD
-				_server_desc_cache[targetPlr.UserId] = srvDesc
+		if not baseDesc then
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local okHd, hd = pcall(function() return hum and hum:GetAppliedDescription() end)
+			if okHd and hd then
+				baseDesc = hd
 			end
 		end
-		if not srvDesc or not clientDesc then
-			return false, clientDesc, srvDesc, clientList or { "[Empty]" }, clientMap or {}, { "[Empty]" }, {}
+		if not baseDesc then
+			baseDesc = Instance.new("HumanoidDescription")
 		end
-		local isDiff = false
+
+		-- Merge NVL-Win client modifications when targeting LocalPlayer ("You")
 		if targetPlr == lp then
-			local modeLabel = GetLocalSkinSourceStatus()
-			isDiff = (modeLabel == "Client")
-		else
-			if clientDesc.Shirt ~= srvDesc.Shirt or clientDesc.Pants ~= srvDesc.Pants or clientDesc.Face ~= srvDesc.Face or clientDesc.Head ~= srvDesc.Head then
-				isDiff = true
+			-- 1. Body Scales (preserve base BodyTypeScale / ProportionScale, multiply custom slider scales)
+			if BodySystemState.Scales then
+				local sc = BodySystemState.Scales
+				local hMul = tonumber(sc.Height) or 1
+				local wMul = tonumber(sc.Width) or 1
+				local dMul = tonumber(sc.Depth) or 1
+				local hdMul = tonumber(sc.Head) or 1
+				if hMul ~= 1 then baseDesc.HeightScale = math.clamp((tonumber(baseDesc.HeightScale) or 1) * hMul, 0.2, 5.0) end
+				if wMul ~= 1 then baseDesc.WidthScale = math.clamp((tonumber(baseDesc.WidthScale) or 1) * wMul, 0.2, 5.0) end
+				if dMul ~= 1 then baseDesc.DepthScale = math.clamp((tonumber(baseDesc.DepthScale) or 1) * dMul, 0.2, 5.0) end
+				if hdMul ~= 1 then baseDesc.HeadScale = math.clamp((tonumber(baseDesc.HeadScale) or 1) * hdMul, 0.2, 5.0) end
+			end
+
+			-- 2. Skin Color
+			if typeof(BodySystemState.SkinColor) == "Color3" then
+				local c = BodySystemState.SkinColor
+				baseDesc.HeadColor = c; baseDesc.TorsoColor = c
+				baseDesc.LeftArmColor = c; baseDesc.RightArmColor = c
+				baseDesc.LeftLegColor = c; baseDesc.RightLegColor = c
 			else
-				local okL, accL = pcall(function() return clientDesc:GetAccessories(true) end)
-				local okS, accS = pcall(function() return srvDesc:GetAccessories(true) end)
-				if okL and okS then
-					if #accL ~= #accS then
-						isDiff = true
-					else
-						local sSet = {}
-						for _, a in ipairs(accS) do sSet[tonumber(a.AssetId) or 0] = true end
-						for _, a in ipairs(accL) do
-							if not sSet[tonumber(a.AssetId) or 0] then isDiff = true; break end
+				local bc = char:FindFirstChildOfClass("BodyColors")
+				if bc then
+					baseDesc.HeadColor = bc.HeadColor3; baseDesc.TorsoColor = bc.TorsoColor3
+					baseDesc.LeftArmColor = bc.LeftArmColor3; baseDesc.RightArmColor = bc.RightArmColor3
+					baseDesc.LeftLegColor = bc.LeftLegColor3; baseDesc.RightLegColor = bc.RightLegColor3
+				end
+			end
+
+			-- 3. Korblox & Headless
+			if BodySystemState.Korblox or flags["misc_korblox"] then
+				baseDesc.RightLeg = 139607718
+			end
+			if BodySystemState.Headless then
+				baseDesc.Head = 134082579
+			end
+
+			-- 4. Merge Active Wardrobe & Accessory Adder Items (547-item catalog + custom IDs)
+			if WardrobeState and WardrobeState.Enabled then
+				local accSpecs = {}
+				local seenAccIds = {}
+				local okExisting, existingAccs = pcall(function() return baseDesc:GetAccessories(true) end)
+				if okExisting and type(existingAccs) == "table" then
+					for _, a in ipairs(existingAccs) do
+						local aid = tonumber(a.AssetId)
+						if aid and aid > 0 and not seenAccIds[aid] then
+							seenAccIds[aid] = true
+							table.insert(accSpecs, {
+								AssetId = aid,
+								AccessoryType = a.AccessoryType,
+								Order = a.Order or (#accSpecs + 1),
+								Puffiness = a.Puffiness,
+								IsLayered = a.IsLayered,
+							})
 						end
 					end
 				end
+
+				local function applyLimbIdToDesc(slotName, idStr)
+					local nums = {}
+					for n in tostring(idStr):gmatch("%d+") do
+						table.insert(nums, tonumber(n))
+					end
+					if #nums == 0 then return end
+					if slotName == "Torso" then
+						baseDesc.Torso = nums[1]
+					elseif slotName == "Arms" then
+						if #nums >= 2 then
+							baseDesc.LeftArm = nums[1]
+							baseDesc.RightArm = nums[2]
+						else
+							local objs = cached_get_obj(nums[1])
+							local hasLeft = objs and objs[1] and objs[1]:FindFirstChild("LeftUpperArm", true) ~= nil
+							local hasRight = objs and objs[1] and objs[1]:FindFirstChild("RightUpperArm", true) ~= nil
+							if hasLeft and not hasRight then baseDesc.LeftArm = nums[1]
+							elseif hasRight and not hasLeft then baseDesc.RightArm = nums[1]
+							else baseDesc.LeftArm = nums[1]; baseDesc.RightArm = nums[1] end
+						end
+					elseif slotName == "Legs" then
+						if tostring(idStr):find("139607718") or tostring(idStr):find("139607671") then
+							baseDesc.RightLeg = 139607718
+						elseif #nums >= 2 then
+							baseDesc.LeftLeg = nums[1]
+							baseDesc.RightLeg = nums[2]
+						else
+							local objs = cached_get_obj(nums[1])
+							local hasLeft = objs and objs[1] and objs[1]:FindFirstChild("LeftUpperLeg", true) ~= nil
+							local hasRight = objs and objs[1] and objs[1]:FindFirstChild("RightUpperLeg", true) ~= nil
+							if hasLeft and not hasRight then baseDesc.LeftLeg = nums[1]
+							elseif hasRight and not hasLeft then baseDesc.RightLeg = nums[1]
+							else baseDesc.LeftLeg = nums[1]; baseDesc.RightLeg = nums[1] end
+						end
+					end
+				end
+
+				local wMode = WardrobeState.Mode
+				for cat, slots in pairs(WardrobeCatalog) do
+					for slot, list in pairs(slots) do
+						local key = wMode .. "::" .. cat .. "::" .. slot
+						local selList = WardrobeSaved.selected[key] or {}
+						for _, selName in ipairs(selList) do
+							for _, it in ipairs(list) do
+								if it.name == selName then
+									if cat == "3. Head & Body" and (slot == "Torso" or slot == "Arms" or slot == "Legs") then
+										applyLimbIdToDesc(slot, it.id)
+									elseif cat == "3. Head & Body" and slot == "Classic Heads" then
+										local n = tonumber(tostring(it.id):match("%d+"))
+										if n and n > 0 then baseDesc.Head = n end
+									elseif cat == "3. Head & Body" and slot == "Classic Faces" then
+										local n = tonumber(tostring(it.id):match("%d+"))
+										if n and n > 0 then baseDesc.Face = n end
+									elseif cat == "3. Head & Body" and slot == "Skin" and tonumber(it.id) then
+										local okBc, bcCol = pcall(function() return BrickColor.new(tonumber(it.id)).Color end)
+										if okBc and bcCol then
+											baseDesc.HeadColor = bcCol; baseDesc.TorsoColor = bcCol
+											baseDesc.LeftArmColor = bcCol; baseDesc.RightArmColor = bcCol
+											baseDesc.LeftLegColor = bcCol; baseDesc.RightLegColor = bcCol
+										end
+									elseif cat == "2. Clothing" and slot == "Classic Shirts" then
+										local n = tonumber(tostring(it.id):match("%d+"))
+										if n and n > 0 then baseDesc.Shirt = n end
+									elseif cat == "2. Clothing" and slot == "Classic Pants" then
+										local n = tonumber(tostring(it.id):match("%d+"))
+										if n and n > 0 then baseDesc.Pants = n end
+									elseif cat == "2. Clothing" and slot == "Classic T-Shirts" then
+										local n = tonumber(tostring(it.id):match("%d+"))
+										if n and n > 0 then baseDesc.GraphicTShirt = n end
+									else
+										local fallbackEnum = WARDROBE_SLOT_TO_ACC_ENUM[slot] or Enum.AccessoryType.Hat
+										local isSlotLayered = (slot == "Dresses & Skirts" or slot == "Bottoms")
+										for oneId in tostring(it.id):gmatch("%d+") do
+											local aid = tonumber(oneId)
+											if aid and aid > 0 and not seenAccIds[aid] then
+												seenAccIds[aid] = true
+												local liveInst = WardrobeState.EquippedInstances and WardrobeState.EquippedInstances["ID_" .. oneId]
+												local liveH = liveInst and liveInst:FindFirstChild("Handle")
+												local liveWl = liveH and liveH:FindFirstChildOfClass("WrapLayer")
+												local realEnum = (liveInst and liveInst:IsA("Accessory") and liveInst.AccessoryType ~= Enum.AccessoryType.Unknown and liveInst.AccessoryType) or fallbackEnum
+												local isLay = (liveWl ~= nil) or isSlotLayered
+												table.insert(accSpecs, {
+													AssetId = aid,
+													AccessoryType = realEnum,
+													Order = (liveWl and liveWl.Order) or (#accSpecs + 1),
+													Puffiness = liveWl and liveWl.Puffiness or nil,
+													IsLayered = isLay,
+												})
+											end
+										end
+									end
+									break
+								end
+							end
+						end
+					end
+				end
+
+				if #accSpecs > 0 and baseDesc.SetAccessories then
+					pcall(function() baseDesc:SetAccessories(accSpecs, true) end)
+				end
 			end
 		end
-		local srvList, srvMap = BuildItemsFromDesc(srvDesc)
-		return isDiff, clientDesc, srvDesc, clientList or { "[Empty]" }, clientMap or {}, srvList, srvMap, clientRbm
+
+		local desc, rbmData, inspectList, nameToId = ExtractCharacterToRbm(targetPlr, baseDesc, true)
+		if not inspectList or #inspectList == 0 then inspectList = { "[Empty]" } end
+		return desc, rbmData, inspectList, nameToId
 	end
+
+	BuildCopierOutfitBySource = function(targetPlr, sourceMode)
+		if sourceMode == "Server" then
+			return ExtractPureServerOutfit(targetPlr)
+		end
+		return BuildMergedClientOutfit(targetPlr)
+	end
+	getgenv()._NVL_BuildCopierOutfitBySource = BuildCopierOutfitBySource
 	end)()
 
 	local SubCopier, SubCopierItems = CreateModeSubCard("Ingame Copier")
@@ -11450,11 +11785,11 @@ CardSelfEffects:CreateDropdown({
 	NVL_Connect(Players.PlayerAdded, function() CopierLiveDD.SetOptions(GetServerPlayerNames()) end)
 	NVL_Connect(Players.PlayerRemoving, function() task.defer(function() CopierLiveDD.SetOptions(GetServerPlayerNames()) end) end)
 
-	local CopierFilesInit = ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "NVL_Private/IngameCopier", "IngameCopier" }, false)
+	local CopierFilesInit = ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "NVL_Private/IngameCopier", "IngameCopier" }, false, true)
 	local CopierPresetDD = SubCopier:CreateDropdown({
 		Name = "Presets",
 		Options = CopierFilesInit,
-		Default = CopierFilesInit[1],
+		Default = "None",
 		Callback = function(opt)
 			CustomCharState.CopierSavedPreset = opt
 			if opt ~= "None" and CustomCharState.Enabled and CustomCharState.ModelType == "Ingame Copier" then
@@ -11463,6 +11798,10 @@ CardSelfEffects:CreateDropdown({
 			end
 		end,
 	})
+	-- Exclude Ingame Copier's transient Presets selector from config save/autoload so it always starts at "None"
+	if MemoryUI and MemoryUI.Flags then
+		MemoryUI.Flags["Presets"] = nil
+	end
 	SubCopier:CreateInput({
 		Placeholder = "Preset Name (Auto if empty)",
 		Callback = function(txt) CustomCharState.CopierPresetName = txt end,
@@ -11480,16 +11819,18 @@ CardSelfEffects:CreateDropdown({
 		end,
 	})
 
-	-- Fade-animated 2-option selector ("Client" / "Server") shown below Items (Copy ID) when skins differ
+	-- Always-visible 2-mode Skin Source selector:
+	--   Server = Exact outfit currently worn on the game server
+	--   Client = Merged outfit + NVL-Win Body Scales + Wardrobe assets -> 1 complete .rbm
 	;(function()
 	local SkinSourceContainer = Instance.new("CanvasGroup")
 	SkinSourceContainer.Name = "SkinSourceFadeSelector"
 	SkinSourceContainer.Parent = SubCopierItems
-	SkinSourceContainer.Size = UDim2.new(1, 0, 0, 0)
+	SkinSourceContainer.Size = UDim2.new(1, 0, 0, 34)
 	SkinSourceContainer.BackgroundTransparency = 1
 	SkinSourceContainer.BorderSizePixel = 0
-	SkinSourceContainer.GroupTransparency = 1
-	SkinSourceContainer.Visible = false
+	SkinSourceContainer.GroupTransparency = 0
+	SkinSourceContainer.Visible = true
 	SkinSourceContainer.ClipsDescendants = true
 	SkinSourceContainer.ZIndex = 4
 
@@ -11512,35 +11853,35 @@ CardSelfEffects:CreateDropdown({
 	local ClientSourceBtn = Instance.new("TextButton", SkinSourceInner)
 	ClientSourceBtn.Size = UDim2.new(0.27, -3, 0, 24)
 	ClientSourceBtn.Position = UDim2.new(0.44, 0, 0.5, -12)
-	ClientSourceBtn.BackgroundColor3 = Color3.fromRGB(59, 51, 76)
+	ClientSourceBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
 	ClientSourceBtn.BorderSizePixel = 0
-	ClientSourceBtn.Font = Enum.Font.GothamBold
+	ClientSourceBtn.Font = Enum.Font.GothamMedium
 	ClientSourceBtn.Text = "Client"
-	ClientSourceBtn.TextColor3 = Color3.fromRGB(240, 240, 250)
+	ClientSourceBtn.TextColor3 = Color3.fromRGB(170, 174, 188)
 	ClientSourceBtn.TextSize = 10.5
 	ClientSourceBtn.ZIndex = 5
 	Instance.new("UICorner", ClientSourceBtn).CornerRadius = UDim.new(0, 5)
 	local clientSrcStroke = Instance.new("UIStroke", ClientSourceBtn)
-	clientSrcStroke.Color = Color3.fromRGB(186, 145, 252)
+	clientSrcStroke.Color = Color3.fromRGB(36, 36, 42)
 	clientSrcStroke.Thickness = 1
 
 	local ServerSourceBtn = Instance.new("TextButton", SkinSourceInner)
 	ServerSourceBtn.Size = UDim2.new(0.27, -3, 0, 24)
 	ServerSourceBtn.Position = UDim2.new(0.73, 3, 0.5, -12)
-	ServerSourceBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+	ServerSourceBtn.BackgroundColor3 = Color3.fromRGB(59, 51, 76)
 	ServerSourceBtn.BorderSizePixel = 0
-	ServerSourceBtn.Font = Enum.Font.GothamMedium
+	ServerSourceBtn.Font = Enum.Font.GothamBold
 	ServerSourceBtn.Text = "Server"
-	ServerSourceBtn.TextColor3 = Color3.fromRGB(170, 174, 188)
+	ServerSourceBtn.TextColor3 = Color3.fromRGB(240, 240, 250)
 	ServerSourceBtn.TextSize = 10.5
 	ServerSourceBtn.ZIndex = 5
 	Instance.new("UICorner", ServerSourceBtn).CornerRadius = UDim.new(0, 5)
 	local serverSrcStroke = Instance.new("UIStroke", ServerSourceBtn)
-	serverSrcStroke.Color = Color3.fromRGB(36, 36, 42)
+	serverSrcStroke.Color = Color3.fromRGB(186, 145, 252)
 	serverSrcStroke.Thickness = 1
 
 	local function UpdateSkinSourceVisuals()
-		local isClient = (CustomCharState.CopierSkinSource ~= "Server")
+		local isClient = (CustomCharState.CopierSkinSource == "Client")
 		NVL_Tween(ClientSourceBtn, 0.16, { BackgroundColor3 = isClient and Color3.fromRGB(59, 51, 76) or Color3.fromRGB(18, 18, 22) })
 		NVL_Tween(clientSrcStroke, 0.16, { Color = isClient and Color3.fromRGB(186, 145, 252) or Color3.fromRGB(36, 36, 42) })
 		ClientSourceBtn.TextColor3 = isClient and Color3.fromRGB(240, 240, 250) or Color3.fromRGB(170, 174, 188)
@@ -11552,83 +11893,46 @@ CardSelfEffects:CreateDropdown({
 		ServerSourceBtn.Font = (not isClient) and Enum.Font.GothamBold or Enum.Font.GothamMedium
 	end
 
-	local _skin_source_anim_id = 0
-	SetSkinSourceSelectorVisible = function(show)
-		_skin_source_anim_id = _skin_source_anim_id + 1
-		local myAnim = _skin_source_anim_id
-		if show then
-			SkinSourceContainer.Visible = true
-			NVL_Tween(SkinSourceContainer, 0.28, { Size = UDim2.new(1, 0, 0, 34), GroupTransparency = 0 })
-		else
-			NVL_Tween(SkinSourceContainer, 0.22, { Size = UDim2.new(1, 0, 0, 0), GroupTransparency = 1 })
-			task.delay(0.24, function()
-				if _skin_source_anim_id == myAnim and SkinSourceContainer.GroupTransparency >= 0.95 then
-					SkinSourceContainer.Visible = false
-				end
-			end)
+	RefreshCopierPlayerData = function(opt)
+		local targetPlr = (opt == "You") and lp or Players:FindFirstChild(opt or CustomCharState.CopierLivePlayer or "You")
+		if not targetPlr or not targetPlr.Character then
+			return
 		end
+		task.spawn(function()
+			local srcMode = CustomCharState.CopierSkinSource or "Server"
+			local desc, rbm, itemsList, itemMap = BuildCopierOutfitBySource(targetPlr, srcMode)
+			if srcMode == "Server" then
+				CustomCharState.CopierServerDesc = desc
+				CustomCharState.CopierServerItems = itemsList
+				CustomCharState.CopierServerMap = itemMap
+			else
+				CustomCharState.CopierClientDesc = desc
+				CustomCharState.CopierClientItems = itemsList
+				CustomCharState.CopierClientMap = itemMap
+			end
+			CustomCharState.CopierLastDesc = desc
+			CustomCharState.CopierLastRbm = rbm
+			CustomCharState.CopierLastItems = itemsList
+			CustomCharState.CopierItemMap = itemMap or {}
+			CopierItemsDD.SetOptions(itemsList)
+		end)
 	end
 
 	local function SelectSkinSource(sourceName)
 		CustomCharState.CopierSkinSource = sourceName
 		UpdateSkinSourceVisuals()
-		if sourceName == "Server" then
-			if CustomCharState.CopierServerItems then
-				CustomCharState.CopierLastItems = CustomCharState.CopierServerItems
-				CustomCharState.CopierItemMap = CustomCharState.CopierServerMap or {}
-				CopierItemsDD.SetOptions(CustomCharState.CopierServerItems)
-			end
-			CustomCharState.CopierLastDesc = CustomCharState.CopierServerDesc
-		else
-			if CustomCharState.CopierClientItems then
-				CustomCharState.CopierLastItems = CustomCharState.CopierClientItems
-				CustomCharState.CopierItemMap = CustomCharState.CopierClientMap or {}
-				CopierItemsDD.SetOptions(CustomCharState.CopierClientItems)
-			end
-			CustomCharState.CopierLastDesc = CustomCharState.CopierClientDesc
-		end
+		RefreshCopierPlayerData(CustomCharState.CopierLivePlayer)
 	end
 
 	ClientSourceBtn.MouseButton1Click:Connect(function() SelectSkinSource("Client") end)
 	ServerSourceBtn.MouseButton1Click:Connect(function() SelectSkinSource("Server") end)
-
-	RefreshCopierPlayerData = function(opt)
-		local targetPlr = (opt == "You") and lp or Players:FindFirstChild(opt)
-		if not targetPlr or not targetPlr.Character then
-			SetSkinSourceSelectorVisible(false)
-			return
-		end
-		task.spawn(function()
-			local isDiff, cDesc, sDesc, cList, cMap, sList, sMap, cRbm = CheckPlayerServerVsClientSkin(targetPlr)
-			CustomCharState.CopierClientDesc = cDesc
-			CustomCharState.CopierServerDesc = sDesc
-			CustomCharState.CopierClientItems = cList
-			CustomCharState.CopierClientMap = cMap
-			CustomCharState.CopierServerItems = sList
-			CustomCharState.CopierServerMap = sMap
-			CustomCharState.CopierLastRbm = cRbm
-			if isDiff then
-				UpdateSkinSourceVisuals()
-				SetSkinSourceSelectorVisible(true)
-				SelectSkinSource(CustomCharState.CopierSkinSource or "Client")
-				if opt == "You" then
-					local modeLabel, detail = GetLocalSkinSourceStatus()
-					MemoryUI:Notify({ Title = "Ingame Copier (You)", Content = "Client & Server skins differ! (" .. detail .. ")", Duration = 3 })
-				else
-					MemoryUI:Notify({ Title = "Ingame Copier", Content = opt .. " has different Client & Server skins — choose Client or Server.", Duration = 3 })
-				end
-			else
-				CustomCharState.CopierSkinSource = "Client"
-				SetSkinSourceSelectorVisible(false)
-				SelectSkinSource("Client")
-			end
-		end)
-	end
+	UpdateSkinSourceVisuals()
+	task.defer(function() RefreshCopierPlayerData("You") end)
 	end)()
 
 	OnCopierUpdatedCallback = function(newSavedFile, newItemsList, newMap, newDesc, newRbm)
 		if newSavedFile then
-			local list = ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "NVL_Private/IngameCopier", "IngameCopier" }, false)
+			local list = ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "NVL_Private/IngameCopier", "IngameCopier" }, false, true)
 			CopierPresetDD.SetOptions(list)
 			CopierPresetDD.Set(newSavedFile)
 		end
@@ -11651,32 +11955,36 @@ CardSelfEffects:CreateDropdown({
 				if CustomCharMainToggle and CustomCharMainToggle.Set then
 					pcall(CustomCharMainToggle.Set, true)
 				end
-				local targetName = CustomCharState.CopierLivePlayer
-				local srcMode = CustomCharState.CopierSkinSource or "Client"
-				if targetName == "You" then
-					local modeLabel, detail = GetLocalSkinSourceStatus()
-					if srcMode == "Server" and CustomCharState.CopierServerDesc then
-						ApplyHumanoidDescriptionToLocal(CustomCharState.CopierServerDesc, "You [Server]")
-					elseif lp and lp.Character then
-						local desc, rbm = ExtractCharacterToRbm(lp)
-						if modeLabel == "Client" and active_custom_desc then
-							desc = active_custom_desc
-						end
-						CustomCharState.CopierLastDesc = desc
-						CustomCharState.CopierLastRbm = rbm
-						if desc then
-							ApplyHumanoidDescriptionToLocal(desc, "You [" .. modeLabel .. ": " .. detail .. "]")
-						end
-					end
-				elseif targetName ~= "" and targetName ~= "No other players" then
-					if srcMode == "Server" and CustomCharState.CopierServerDesc then
-						ApplyHumanoidDescriptionToLocal(CustomCharState.CopierServerDesc, targetName .. " [Server]")
+
+				-- 1. If a saved .rbm preset is selected (Presets ~= "None"), wear that saved .rbm!
+				local selectedPreset = StripStar(CustomCharState.CopierSavedPreset or "None")
+				if selectedPreset ~= "" and selectedPreset ~= "None" then
+					local d = LoadRbmDataAndDesc(selectedPreset)
+					if d then
+						ApplyHumanoidDescriptionToLocal(d, selectedPreset)
 					else
-						CopyOutfitFromPlayer(targetName)
+						MemoryUI:Notify({ Title = "Copier", Content = "Failed to load preset: " .. selectedPreset, Duration = 2.5 })
 					end
-				elseif CustomCharState.CopierSavedPreset ~= "None" then
-					local d = LoadRbmDataAndDesc(CustomCharState.CopierSavedPreset)
-					if d then ApplyHumanoidDescriptionToLocal(d, StripStar(CustomCharState.CopierSavedPreset)) end
+					return
+				end
+
+				-- 2. When Presets == "None", wear live Server or merged Client outfit from selected Server Player
+				local targetName = CustomCharState.CopierLivePlayer
+				local srcMode = CustomCharState.CopierSkinSource or "Server"
+				local targetPlr = (targetName == "You") and lp or Players:FindFirstChild(targetName)
+				if not targetPlr or not targetPlr.Character then
+					MemoryUI:Notify({ Title = "Copier", Content = "Select a valid player in server!", Duration = 2.5 })
+					return
+				end
+
+				local desc, rbm, itemsList, itemMap = BuildCopierOutfitBySource(targetPlr, srcMode)
+				if desc then
+					CustomCharState.CopierLastDesc = desc
+					CustomCharState.CopierLastRbm = rbm
+					CustomCharState.CopierLastItems = itemsList
+					CustomCharState.CopierItemMap = itemMap or {}
+					CopierItemsDD.SetOptions(itemsList)
+					ApplyHumanoidDescriptionToLocal(desc, targetName .. " [" .. srcMode .. "]")
 				end
 			end,
 		},
@@ -11697,39 +12005,15 @@ CardSelfEffects:CreateDropdown({
 			Callback = function()
 				local targetName = CustomCharState.CopierLivePlayer
 				local p = (targetName == "You") and lp or Players:FindFirstChild(targetName)
-				local rbmToSave = nil
-				if CustomCharState.CopierSkinSource == "Server" and CustomCharState.CopierServerDesc then
-					local sd = CustomCharState.CopierServerDesc
-					local accList = {}
-					local okA, accs = pcall(function() return sd:GetAccessories(true) end)
-					if okA and type(accs) == "table" then
-						for _, a in ipairs(accs) do
-							table.insert(accList, { id = a.AssetId, assetType = { name = "Hat" }, meta = { order = a.Order, puffiness = a.Puffiness, isLayered = a.IsLayered } })
-						end
-					end
-					rbmToSave = {
-						userId = (p and p.UserId) or lp.UserId,
-						name = targetName,
-						avatarData = {
-							scales = { height = sd.HeightScale, width = sd.WidthScale, head = sd.HeadScale, depth = sd.DepthScale, proportion = sd.ProportionScale, bodyType = sd.BodyTypeScale },
-							bodyColors = {
-								headColor = c3_to_hex(sd.HeadColor), torsoColor = c3_to_hex(sd.TorsoColor),
-								leftArmColor = c3_to_hex(sd.LeftArmColor), rightArmColor = c3_to_hex(sd.RightArmColor),
-								leftLegColor = c3_to_hex(sd.LeftLegColor), rightLegColor = c3_to_hex(sd.RightLegColor),
-							},
-							assets = accList,
-							shirt = sd.Shirt, pants = sd.Pants, graphicTShirt = sd.GraphicTShirt,
-							face = sd.Face, head = sd.Head,
-						},
-					}
-				elseif p and p.Character then
-					local _, extractedRbm = ExtractCharacterToRbm(p)
-					rbmToSave = extractedRbm or CustomCharState.CopierLastRbm
+				local srcMode = CustomCharState.CopierSkinSource or "Server"
+				local savedDesc, rbmToSave, itemsList, itemMap = nil, nil, nil, nil
+				if p and p.Character then
+					savedDesc, rbmToSave, itemsList, itemMap = BuildCopierOutfitBySource(p, srcMode)
 				else
 					rbmToSave = CustomCharState.CopierLastRbm
 				end
 				if not rbmToSave or not writefile then
-					MemoryUI:Notify({ Title = "Copier", Content = "Select or inspect a player first!", Duration = 2.5 })
+					MemoryUI:Notify({ Title = "Copier", Content = "Select a valid player in server first!", Duration = 2.5 })
 					return
 				end
 				EnsureFolders()
@@ -11744,13 +12028,15 @@ CardSelfEffects:CreateDropdown({
 				end
 				local rawPreset = typedName:gsub("[\\/:*?\"<>|]", "_"):match("^%s*(.-)%s*$")
 				local fn = (rawPreset ~= "" and rawPreset)
-					or (targetName ~= "" and targetName)
+					or (targetName ~= "" and targetName .. "_" .. srcMode)
 					or ("Copier_" .. os.time())
 				if not fn:match("%.rbm$") then fn = fn .. ".rbm" end
+
+				invalidate_rbm_cache(fn)
 				pcall(writefile, BASE_DIR .. "/IngameCopier/" .. fn, HttpService:JSONEncode(rbmToSave))
 				CustomCharState.CopierSavedPreset = fn
-				OnCopierUpdatedCallback(fn)
-				MemoryUI:Notify({ Title = "Copier", Content = "Saved preset: " .. fn, Duration = 2.5 })
+				OnCopierUpdatedCallback(fn, itemsList, itemMap, savedDesc, rbmToSave)
+				MemoryUI:Notify({ Title = "Copier [" .. srcMode .. "]", Content = "Saved complete .rbm: " .. fn, Duration = 2.5 })
 			end,
 		},
 		{
@@ -11758,10 +12044,18 @@ CardSelfEffects:CreateDropdown({
 			Danger = true,
 			Callback = function()
 				local clean = StripStar(CustomCharState.CopierSavedPreset)
+				if clean == "" or clean == "None" then
+					MemoryUI:Notify({ Title = "Copier", Content = "Select a saved .rbm preset to delete!", Duration = 2 })
+					return
+				end
 				local p = BASE_DIR .. "/IngameCopier/" .. clean
 				if isfile and delfile and isfile(p) then
 					pcall(delfile, p)
-					CopierPresetDD.SetOptions(ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "IngameCopier" }, false))
+					invalidate_rbm_cache(clean)
+					CustomCharState.CopierSavedPreset = "None"
+					local list = ScanRbmFolder({ BASE_DIR .. "/IngameCopier", "NVL_Private/IngameCopier", "IngameCopier" }, false, true)
+					CopierPresetDD.SetOptions(list)
+					CopierPresetDD.Set("None")
 					MemoryUI:Notify({ Title = "Copier", Content = "Deleted: " .. clean, Duration = 2 })
 				end
 			end,
