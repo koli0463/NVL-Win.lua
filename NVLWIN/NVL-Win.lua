@@ -4797,9 +4797,14 @@ CardSelfEffects:CreateDropdown({
 	align_joints = function(character, source_char)
 		if not character then return end
 
-		-- R6 Rig Handling: Preserve standard R6 Motor6Ds or copy from R6 source_char
+		-- R6 Rig Handling: Preserve standard R6 Motor6Ds (scaled by BodySystemState.Scales if active) or copy from R6 source_char
 		if is_r6_character(character) then
 			local srcIsR6 = source_char and is_r6_character(source_char)
+			local sc = BodySystemState and BodySystemState.Scales
+			local hS = (sc and tonumber(sc.Height)) or 1
+			local wS = (sc and tonumber(sc.Width)) or 1
+			local dS = (sc and tonumber(sc.Depth)) or 1
+			local hdS = (sc and tonumber(sc.Head)) or 1
 			for _, motor in ipairs(character:GetDescendants()) do
 				if motor:IsA("Motor6D") and motor.Parent then
 					if srcIsR6 then
@@ -4812,8 +4817,14 @@ CardSelfEffects:CreateDropdown({
 					elseif default_avatar_state.motors then
 						local savedM = default_avatar_state.motors[motor.Parent.Name .. "." .. motor.Name]
 						if savedM then
-							motor.C0 = savedM.C0
-							motor.C1 = savedM.C1
+							local p0 = savedM.C0.Position
+							local p1 = savedM.C1.Position
+							local s0x, s0y, s0z = wS, hS, dS
+							if motor.Part0 and motor.Part0.Name == "Head" then s0x, s0y, s0z = hdS, hdS, hdS end
+							local s1x, s1y, s1z = wS, hS, dS
+							if motor.Part1 and motor.Part1.Name == "Head" then s1x, s1y, s1z = hdS, hdS, hdS end
+							motor.C0 = (savedM.C0 - p0) + Vector3.new(p0.X * s0x, p0.Y * s0y, p0.Z * s0z)
+							motor.C1 = (savedM.C1 - p1) + Vector3.new(p1.X * s1x, p1.Y * s1y, p1.Z * s1z)
 						end
 					end
 				end
@@ -4823,7 +4834,14 @@ CardSelfEffects:CreateDropdown({
 
 		-- R15 Rig Handling
 		local srcIsR15 = source_char and not is_r6_character(source_char)
-		local isCustomActive = (flags and flags["custom_character"] and active_custom_desc ~= nil) or srcIsR15
+		local sc = BodySystemState and BodySystemState.Scales
+		local hasCustomScale = sc and (
+			math.abs((tonumber(sc.Height) or 1) - 1) > 0.001
+			or math.abs((tonumber(sc.Width) or 1) - 1) > 0.001
+			or math.abs((tonumber(sc.Depth) or 1) - 1) > 0.001
+			or math.abs((tonumber(sc.Head) or 1) - 1) > 0.001
+		)
+		local isCustomActive = (flags and flags["custom_character"] and active_custom_desc ~= nil) or srcIsR15 or hasCustomScale
 
 		if not isCustomActive then
 			if default_avatar_state and default_avatar_state.motors then
@@ -6580,11 +6598,21 @@ CardSelfEffects:CreateDropdown({
 							if inst and inst:IsA("Accessory") then
 								weld_accessory_to_char(inst, char, head, accData, nil)
 								realign_and_rebuild_layered_clothing(char)
+								if _NVL_CC_Bridge and _NVL_CC_Bridge.apply_scales_if_needed then
+									_NVL_CC_Bridge.apply_scales_if_needed()
+								end
 							end
 						end
 					end)
 				end
 			end
+		end
+
+		if _NVL_CC_Bridge and _NVL_CC_Bridge.reset_scale_cache then
+			_NVL_CC_Bridge.reset_scale_cache()
+		end
+		if _NVL_CC_Bridge and _NVL_CC_Bridge.apply_scales_if_needed then
+			_NVL_CC_Bridge.apply_scales_if_needed()
 		end
 
 		-- 9. Universal Locomotion Engine (0ms direct copy when optional_source_char is provided; skips network GetObjects!)
@@ -8624,6 +8652,7 @@ CardSelfEffects:CreateDropdown({
 		if exDesc and apply_custom_character then
 			flags["custom_character"] = true
 			BodySystemState.LastDescription = exDesc
+			if _reset_scale_base_cache then _reset_scale_base_cache() end
 			apply_custom_character(exDesc, targetChar)
 			MemoryUI:Notify({ Title = "Custom Character", Content = "Copied outfit from " .. tostring(targetChar.Name), Duration = 2 })
 		end
@@ -8681,9 +8710,13 @@ CardSelfEffects:CreateDropdown({
 	local function ResetOriginalSkin()
 		flags["custom_character"] = false
 		active_custom_desc = nil
+		if _reset_scale_base_cache then _reset_scale_base_cache() end
 		local char = lp and lp.Character
 		if stop_action_locomotion then stop_action_locomotion(char) end
 		if char and restore_default_avatar then restore_default_avatar(char) end
+		if _NVL_CC_Bridge and _NVL_CC_Bridge.apply_scales_if_needed then
+			_NVL_CC_Bridge.apply_scales_if_needed()
+		end
 		MemoryUI:Notify({ Title = "Custom Character", Content = "Reset to original avatar.", Duration = 2 })
 	end
 	getgenv().ResetOriginalSkin = ResetOriginalSkin
@@ -8738,14 +8771,21 @@ CardSelfEffects:CreateDropdown({
 					if oldFace then oldFace.Texture = obj.Texture else obj.Parent = head end
 				end
 			end
+			if _NVL_CC_Bridge and _NVL_CC_Bridge.apply_scales_if_needed then
+				_NVL_CC_Bridge.apply_scales_if_needed()
+			end
 		end)
 	end
 
-	local _scale_base_cache = { char_ref = nil, parts = {} }
+	local _scale_base_cache = { char_ref = nil, parts = {}, accessories = {}, humScales = {} }
+	local _wl_scale_rebuild_token = 0
 	_reset_scale_base_cache = function()
 		_scale_base_cache.char_ref = nil
 		table.clear(_scale_base_cache.parts)
+		table.clear(_scale_base_cache.accessories)
+		table.clear(_scale_base_cache.humScales)
 	end
+	_NVL_CC_Bridge.reset_scale_cache = _reset_scale_base_cache
 	local _material_base_cache = { char_ref = nil, parts = {} }
 
 	local function ApplyClientBodyScales()
@@ -8756,7 +8796,10 @@ CardSelfEffects:CreateDropdown({
 
 		if _scale_base_cache.char_ref ~= char then
 			_scale_base_cache.char_ref = char
-			_scale_base_cache.parts = {}
+			table.clear(_scale_base_cache.parts)
+			table.clear(_scale_base_cache.accessories)
+			table.clear(_scale_base_cache.humScales)
+
 			for _, part in ipairs(char:GetChildren()) do
 				if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
 					local attMap = {}
@@ -8765,15 +8808,23 @@ CardSelfEffects:CreateDropdown({
 							local origP = ch:FindFirstChild("OriginalPosition")
 							attMap[ch.Name] = {
 								cf = ch.CFrame,
-								pos = (origP and origP:IsA("Vector3Value") and origP.Value) or ch.Position,
+								pos = (origP and origP:IsA("Vector3Value") and origP.Value) or ch.CFrame.Position,
 							}
 						end
 					end
-					local origS = part:FindFirstChild("OriginalSize")
+					local sm = (part.Name == "Head") and part:FindFirstChildOfClass("SpecialMesh") or nil
 					_scale_base_cache.parts[part.Name] = {
-						size = (origS and origS:IsA("Vector3Value") and origS.Value) or part.Size,
+						size = part.Size,
 						atts = attMap,
+						specialMeshScale = sm and sm.Scale or nil,
 					}
+				end
+			end
+
+			for _, nvName in ipairs({ "BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale", "BodyProportionScale", "BodyTypeScale" }) do
+				local nv = hum:FindFirstChild(nvName)
+				if nv and nv:IsA("NumberValue") then
+					_scale_base_cache.humScales[nvName] = nv.Value
 				end
 			end
 		end
@@ -8784,12 +8835,20 @@ CardSelfEffects:CreateDropdown({
 		local dS = tonumber(sc.Depth) or 1
 		local hdS = tonumber(sc.Head) or 1
 
+		-- 1. Scale Body Parts & Rig Attachments (preserving modded skin proportions)
 		for partName, baseInfo in pairs(_scale_base_cache.parts) do
 			local part = char:FindFirstChild(partName)
 			if part and part:IsA("BasePart") then
 				local sx, sy, sz = wS, hS, dS
 				if partName == "Head" then
 					sx, sy, sz = hdS, hdS, hdS
+					if baseInfo.specialMeshScale then
+						local sm = part:FindFirstChildOfClass("SpecialMesh")
+						if sm then
+							local bs = baseInfo.specialMeshScale
+							sm.Scale = Vector3.new(bs.X * sx, bs.Y * sy, bs.Z * sz)
+						end
+					end
 				end
 				local newSize = Vector3.new(baseInfo.size.X * sx, baseInfo.size.Y * sy, baseInfo.size.Z * sz)
 				pcall(function() part.Size = newSize end)
@@ -8811,14 +8870,126 @@ CardSelfEffects:CreateDropdown({
 			end
 		end
 
+		-- 2. Align Motor6D Joints (R15 & R6)
 		if align_joints then align_joints(char) end
 
-		-- Update Humanoid scale NumberValues & recalculate HipHeight so feet stay grounded
+		-- 3. Scale Accessories, SpecialMeshes, Welds & Refresh Layered Clothing (WrapLayer)
+		for accKey, _ in pairs(_scale_base_cache.accessories) do
+			if not accKey or not accKey.Parent or accKey.Parent ~= char then
+				_scale_base_cache.accessories[accKey] = nil
+			end
+		end
+
+		local pendingWrapLayers = {}
+		for _, acc in ipairs(char:GetChildren()) do
+			if acc:IsA("Accessory") then
+				local handle = acc:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					local accInfo = _scale_base_cache.accessories[acc]
+					if not accInfo then
+						local attMap = {}
+						local primaryAttName = nil
+						for _, ch in ipairs(handle:GetChildren()) do
+							if ch:IsA("Attachment") then
+								if not primaryAttName then primaryAttName = ch.Name end
+								local origP = ch:FindFirstChild("OriginalPosition")
+								attMap[ch.Name] = {
+									cf = ch.CFrame,
+									pos = (origP and origP:IsA("Vector3Value") and origP.Value) or ch.CFrame.Position,
+								}
+							end
+						end
+						local sm = handle:FindFirstChildOfClass("SpecialMesh")
+						local weld = handle:FindFirstChild("AccessoryWeld") or handle:FindFirstChildOfClass("Weld")
+						accInfo = {
+							size = handle.Size,
+							atts = attMap,
+							primaryAttName = primaryAttName,
+							meshScale = sm and sm.Scale or nil,
+							weldC0 = weld and weld.C0 or nil,
+							part1Name = (weld and weld.Part1 and weld.Part1.Name) or nil,
+							hasWrapLayer = (handle:FindFirstChildOfClass("WrapLayer") ~= nil),
+						}
+						_scale_base_cache.accessories[acc] = accInfo
+					end
+
+					local weld = handle:FindFirstChild("AccessoryWeld") or handle:FindFirstChildOfClass("Weld")
+					local p1 = weld and weld.Part1
+					local p1Name = (p1 and p1.Name) or accInfo.part1Name or ""
+					local isHeadAcc = (p1Name == "Head") and (not accInfo.hasWrapLayer or acc.AccessoryType == Enum.AccessoryType.Hair or acc.AccessoryType == Enum.AccessoryType.Hat or acc.AccessoryType == Enum.AccessoryType.Face)
+					local sx, sy, sz = wS, hS, dS
+					if isHeadAcc then
+						sx, sy, sz = hdS, hdS, hdS
+					end
+
+					local newHSize = Vector3.new(accInfo.size.X * sx, accInfo.size.Y * sy, accInfo.size.Z * sz)
+					pcall(function() handle.Size = newHSize end)
+					local origHS = handle:FindFirstChild("OriginalSize")
+					if origHS and origHS:IsA("Vector3Value") then
+						origHS.Value = newHSize
+					end
+					if accInfo.meshScale then
+						local sm = handle:FindFirstChildOfClass("SpecialMesh")
+						if sm then
+							local ms = accInfo.meshScale
+							sm.Scale = Vector3.new(ms.X * sx, ms.Y * sy, ms.Z * sz)
+						end
+					end
+					for attName, attData in pairs(accInfo.atts) do
+						local att = handle:FindFirstChild(attName)
+						if att and att:IsA("Attachment") then
+							local scaledPos = Vector3.new(attData.pos.X * sx, attData.pos.Y * sy, attData.pos.Z * sz)
+							att.CFrame = (attData.cf - attData.cf.Position) + scaledPos
+							local origP = att:FindFirstChild("OriginalPosition")
+							if origP and origP:IsA("Vector3Value") then
+								origP.Value = scaledPos
+							end
+						end
+					end
+					if weld and p1 then
+						if accInfo.weldC0 then
+							local p0 = accInfo.weldC0.Position
+							weld.C0 = (accInfo.weldC0 - p0) + Vector3.new(p0.X * sx, p0.Y * sy, p0.Z * sz)
+						end
+						local targetAtt = accInfo.primaryAttName and p1:FindFirstChild(accInfo.primaryAttName)
+						if targetAtt and targetAtt:IsA("Attachment") then
+							weld.C1 = targetAtt.CFrame
+						end
+						pcall(function() handle.CFrame = p1.CFrame * weld.C1 * weld.C0:Inverse() end)
+					end
+					if accInfo.hasWrapLayer then
+						local wl = handle:FindFirstChildOfClass("WrapLayer")
+						if wl then
+							table.insert(pendingWrapLayers, wl)
+						end
+					end
+				end
+			end
+		end
+
+		if #pendingWrapLayers > 0 then
+			_wl_scale_rebuild_token = _wl_scale_rebuild_token + 1
+			local myWlToken = _wl_scale_rebuild_token
+			for _, wl in ipairs(pendingWrapLayers) do
+				pcall(function() wl.Enabled = false end)
+			end
+			task.defer(function()
+				if myWlToken ~= _wl_scale_rebuild_token then return end
+				for _, wl in ipairs(pendingWrapLayers) do
+					if wl and wl.Parent then
+						pcall(function() wl.Enabled = true end)
+					end
+				end
+			end)
+		end
+
+		-- 4. Update Humanoid scale NumberValues relative to modded skin's base scales
+		local baseSc = _scale_base_cache.humScales or {}
 		local nvMap = {
-			BodyHeightScale = hS,
-			BodyWidthScale = wS,
-			BodyDepthScale = dS,
-			HeadScale = hdS,
+			BodyHeightScale = (baseSc.BodyHeightScale or 1) * hS,
+			BodyWidthScale = (baseSc.BodyWidthScale or 1) * wS,
+			BodyDepthScale = (baseSc.BodyDepthScale or 1) * dS,
+			HeadScale = (baseSc.HeadScale or 1) * hdS,
 		}
 		for n, v in pairs(nvMap) do
 			local obj = hum:FindFirstChild(n) or Instance.new("NumberValue", hum)
@@ -8826,8 +8997,16 @@ CardSelfEffects:CreateDropdown({
 			obj.Value = v
 		end
 
-		if not is_r6_character(char) then
-			local hrp = char:FindFirstChild("HumanoidRootPart")
+		-- 5. Recalculate HipHeight & Lift HRP cleanly so feet stay grounded
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		if is_r6_character(char) then
+			local targetHip = (hS - 1) * 2
+			local deltaLift = targetHip - hum.HipHeight
+			hum.HipHeight = targetHip
+			if hrp and deltaLift > 0.05 and hum.FloorMaterial ~= Enum.Material.Air then
+				pcall(function() hrp.CFrame = hrp.CFrame + Vector3.new(0, deltaLift + 0.02, 0) end)
+			end
+		else
 			local lt = char:FindFirstChild("LowerTorso")
 			local uLeg = char:FindFirstChild("LeftUpperLeg") or char:FindFirstChild("RightUpperLeg")
 			local lLeg = char:FindFirstChild("LeftLowerLeg") or char:FindFirstChild("RightLowerLeg")
@@ -8847,11 +9026,26 @@ CardSelfEffects:CreateDropdown({
 					local torsoOffset = rL.Position.Y - hL.Position.Y
 					local hrpToRoot = hrp.Size.Y * 0.5 + rH.Position.Y
 					local targetHip = (legLen + torsoOffset) - hrpToRoot
-					if targetHip > 0.2 and targetHip < 12 then
+					if targetHip > 0.2 and targetHip < 25 then
+						local deltaLift = targetHip - hum.HipHeight
 						hum.HipHeight = targetHip
+						if deltaLift > 0.05 and hum.FloorMaterial ~= Enum.Material.Air then
+							pcall(function() hrp.CFrame = hrp.CFrame + Vector3.new(0, deltaLift + 0.02, 0) end)
+						end
 					end
 				end
 			end
+		end
+	end
+
+	_NVL_CC_Bridge.apply_scales_if_needed = function()
+		local sc = BodySystemState and BodySystemState.Scales
+		if not sc then return end
+		if math.abs((tonumber(sc.Height) or 1) - 1) > 0.001
+			or math.abs((tonumber(sc.Width) or 1) - 1) > 0.001
+			or math.abs((tonumber(sc.Depth) or 1) - 1) > 0.001
+			or math.abs((tonumber(sc.Head) or 1) - 1) > 0.001 then
+			ApplyClientBodyScales()
 		end
 	end
 
