@@ -9035,6 +9035,156 @@ CardSelfEffects:CreateDropdown({
 					end
 				end
 			end
+
+			-- 6. [Catalog Avatar Engine Reverse-Engineered Solver]:
+			-- When BodyTypeScale or ProportionScale is set on R15, run CreateHumanoidModelFromDescription
+			-- so Roblox's C++ Humanoid pipeline computes exact Rthro/tall limb taper, WrapTarget & HipHeight.
+			if sc.BodyType ~= nil or sc.Proportion ~= nil then
+				_NVL_CC_Bridge._shape_token = (_NVL_CC_Bridge._shape_token or 0) + 1
+				local myShapeToken = _NVL_CC_Bridge._shape_token
+				task.spawn(function()
+					task.wait(0.05)
+					if myShapeToken ~= _NVL_CC_Bridge._shape_token then return end
+					if not char or not char.Parent or not hum or not hum.Parent or is_r6_character(char) then return end
+
+					local baseDesc = nil
+					if flags["custom_character"] and active_custom_desc then
+						pcall(function() baseDesc = active_custom_desc:Clone() end)
+					else
+						pcall(function() baseDesc = hum:GetAppliedDescription() end)
+					end
+					if not baseDesc then return end
+
+					baseDesc.HeightScale = math.clamp((baseSc.BodyHeightScale or 1) * hS, 0.2, 5.0)
+					baseDesc.WidthScale = math.clamp((baseSc.BodyWidthScale or 1) * wS, 0.2, 5.0)
+					baseDesc.DepthScale = math.clamp((baseSc.BodyDepthScale or 1) * dS, 0.2, 5.0)
+					baseDesc.HeadScale = math.clamp((baseSc.HeadScale or 1) * hdS, 0.2, 5.0)
+					if sc.BodyType ~= nil then
+						baseDesc.BodyTypeScale = math.clamp(tonumber(sc.BodyType) or 0.3, 0, 1)
+					end
+					if sc.Proportion ~= nil then
+						baseDesc.ProportionScale = math.clamp(tonumber(sc.Proportion) or 1, 0, 1)
+					end
+
+					local okGen, genModel = pcall(function()
+						return Players:CreateHumanoidModelFromDescription(baseDesc, Enum.HumanoidRigType.R15)
+					end)
+					pcall(function() baseDesc:Destroy() end)
+					if myShapeToken ~= _NVL_CC_Bridge._shape_token or not okGen or not genModel or not char.Parent then
+						if genModel then safe_destroy_item(genModel) end
+						return
+					end
+
+					for _, srcPart in ipairs(genModel:GetChildren()) do
+						if srcPart:IsA("MeshPart") and srcPart.Name ~= "HumanoidRootPart" then
+							local dstPart = char:FindFirstChild(srcPart.Name)
+							if dstPart and dstPart:IsA("MeshPart") then
+								dstPart.Size = srcPart.Size
+								local dstOrig = dstPart:FindFirstChild("OriginalSize") or Instance.new("Vector3Value", dstPart)
+								dstOrig.Name = "OriginalSize"
+								local srcOrig = srcPart:FindFirstChild("OriginalSize")
+								dstOrig.Value = (srcOrig and srcOrig:IsA("Vector3Value") and srcOrig.Value) or srcPart.Size
+								for _, ch in ipairs(srcPart:GetChildren()) do
+									if ch:IsA("Attachment") then
+										local origAtt = ch:FindFirstChild("OriginalPosition")
+										local origPos = (origAtt and origAtt:IsA("Vector3Value") and origAtt.Value) or ch.CFrame.Position
+										setRigAttachment(dstPart, ch.Name, ch.CFrame, origPos)
+									elseif ch:IsA("WrapTarget") then
+										pcall(function()
+											local oldWt = dstPart:FindFirstChildOfClass("WrapTarget")
+											if oldWt then safe_destroy_item(oldWt) end
+											ch:Clone().Parent = dstPart
+										end)
+									end
+								end
+								-- Refresh _scale_base_cache so subsequent Height/Width/Depth/Head drags stay proportional
+								local invX = (srcPart.Name == "Head") and (1 / math.max(hdS, 0.01)) or (1 / math.max(wS, 0.01))
+								local invY = (srcPart.Name == "Head") and (1 / math.max(hdS, 0.01)) or (1 / math.max(hS, 0.01))
+								local invZ = (srcPart.Name == "Head") and (1 / math.max(hdS, 0.01)) or (1 / math.max(dS, 0.01))
+								local attMap = {}
+								for _, ch in ipairs(dstPart:GetChildren()) do
+									if ch:IsA("Attachment") then
+										attMap[ch.Name] = {
+											cf = ch.CFrame,
+											pos = Vector3.new(ch.CFrame.Position.X * invX, ch.CFrame.Position.Y * invY, ch.CFrame.Position.Z * invZ),
+										}
+									end
+								end
+								_scale_base_cache.parts[dstPart.Name] = {
+									size = Vector3.new(dstPart.Size.X * invX, dstPart.Size.Y * invY, dstPart.Size.Z * invZ),
+									atts = attMap,
+								}
+							end
+						end
+					end
+
+					local genHum = genModel:FindFirstChildOfClass("Humanoid")
+					if genHum then
+						for _, nvName in ipairs({ "BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale", "BodyProportionScale", "BodyTypeScale" }) do
+							local srcNv = genHum:FindFirstChild(nvName)
+							if srcNv and srcNv:IsA("NumberValue") then
+								local dstNv = hum:FindFirstChild(nvName) or Instance.new("NumberValue", hum)
+								dstNv.Name = nvName
+								dstNv.Value = srcNv.Value
+							end
+						end
+						_scale_base_cache.humScales.BodyProportionScale = genHum:FindFirstChild("BodyProportionScale") and genHum.BodyProportionScale.Value or _scale_base_cache.humScales.BodyProportionScale
+						_scale_base_cache.humScales.BodyTypeScale = genHum:FindFirstChild("BodyTypeScale") and genHum.BodyTypeScale.Value or _scale_base_cache.humScales.BodyTypeScale
+					end
+
+					if align_joints then align_joints(char, genModel) end
+					if flags["misc_korblox"] == true or BodySystemState.Korblox == true then
+						apply_v2uni_korblox(char)
+					end
+
+					-- Sync accessory welds & WrapLayers with newly morphed limbs
+					local genWls = {}
+					for _, acc in ipairs(char:GetChildren()) do
+						if acc:IsA("Accessory") then
+							local handle = acc:FindFirstChild("Handle")
+							if handle and handle:IsA("BasePart") then
+								local genAcc = genModel:FindFirstChild(acc.Name)
+								local genHandle = genAcc and genAcc:FindFirstChild("Handle")
+								if genHandle and genHandle:IsA("BasePart") then
+									pcall(function() handle.Size = genHandle.Size end)
+									local genSm = genHandle:FindFirstChildOfClass("SpecialMesh")
+									local dstSm = handle:FindFirstChildOfClass("SpecialMesh")
+									if genSm and dstSm then dstSm.Scale = genSm.Scale end
+								end
+								local att = handle:FindFirstChildOfClass("Attachment")
+								local weld = handle:FindFirstChild("AccessoryWeld") or handle:FindFirstChildOfClass("Weld")
+								if att and weld and weld.Part1 then
+									local targetAtt = weld.Part1:FindFirstChild(att.Name)
+									if targetAtt and targetAtt:IsA("Attachment") then
+										weld.C1 = targetAtt.CFrame
+										pcall(function() handle.CFrame = weld.Part1.CFrame * weld.C1 * weld.C0:Inverse() end)
+									end
+								end
+								local wl = handle:FindFirstChildOfClass("WrapLayer")
+								if wl then table.insert(genWls, wl) end
+							end
+						end
+					end
+					if #genWls > 0 then
+						for _, wl in ipairs(genWls) do pcall(function() wl.Enabled = false end) end
+						task.defer(function()
+							for _, wl in ipairs(genWls) do
+								if wl and wl.Parent then pcall(function() wl.Enabled = true end) end
+							end
+						end)
+					end
+
+					if genHum and genHum.HipHeight and genHum.HipHeight > 0.2 then
+						local deltaLift = genHum.HipHeight - hum.HipHeight
+						hum.HipHeight = genHum.HipHeight
+						if hrp and deltaLift > 0.05 and hum.FloorMaterial ~= Enum.Material.Air then
+							pcall(function() hrp.CFrame = hrp.CFrame + Vector3.new(0, deltaLift + 0.02, 0) end)
+						end
+					end
+
+					safe_destroy_item(genModel)
+				end)
+			end
 		end
 	end
 
@@ -9044,7 +9194,9 @@ CardSelfEffects:CreateDropdown({
 		if math.abs((tonumber(sc.Height) or 1) - 1) > 0.001
 			or math.abs((tonumber(sc.Width) or 1) - 1) > 0.001
 			or math.abs((tonumber(sc.Depth) or 1) - 1) > 0.001
-			or math.abs((tonumber(sc.Head) or 1) - 1) > 0.001 then
+			or math.abs((tonumber(sc.Head) or 1) - 1) > 0.001
+			or sc.BodyType ~= nil
+			or sc.Proportion ~= nil then
 			ApplyClientBodyScales()
 		end
 	end
@@ -9052,15 +9204,17 @@ CardSelfEffects:CreateDropdown({
 	local function ApplyBodyPreset(opt)
 		BodySystemState.BodyPreset = opt
 		local map = {
-			["Default"] = { 1, 1, 1, 1 },
-			["Slim / Athletic"] = { 1.05, 0.85, 0.85, 0.95 },
-			["Chibi / Mini"] = { 0.65, 0.75, 0.75, 1.25 },
-			["Tall / Giant"] = { 1.35, 1.1, 1.1, 1.0 },
-			["Buff / Heavy"] = { 1.1, 1.35, 1.3, 1.0 },
-			["Blocky R6-Style"] = { 1.0, 1.0, 1.0, 1.0 },
+			["Default"] = { 1, 1, 1, 1, nil, nil },
+			["Slim / Athletic"] = { 1.05, 0.85, 0.85, 0.95, nil, nil },
+			["Chibi / Mini"] = { 0.65, 0.75, 0.75, 1.25, 0.0, 0.0 },
+			["Tall / Giant"] = { 1.35, 1.1, 1.1, 1.0, nil, nil },
+			["Buff / Heavy"] = { 1.1, 1.35, 1.3, 1.0, 0.5, 0.0 },
+			["Blocky R6-Style"] = { 1.0, 1.0, 1.0, 1.0, 0.0, 0.0 },
+			["Tall Rthro (Catalog)"] = { 1.05, 0.85, 0.92, 0.95, 1.0, 1.0 },
+			["Rthro Slender"] = { 1.0, 0.8, 0.9, 0.95, 1.0, 0.0 },
 		}
 		local s = map[opt] or map["Default"]
-		BodySystemState.Scales = { Height = s[1], Width = s[2], Depth = s[3], Head = s[4] }
+		BodySystemState.Scales = { Height = s[1], Width = s[2], Depth = s[3], Head = s[4], BodyType = s[5], Proportion = s[6] }
 		ApplyClientBodyScales()
 	end
 
@@ -11800,6 +11954,8 @@ CardSelfEffects:CreateDropdown({
 				if wMul ~= 1 then baseDesc.WidthScale = math.clamp((tonumber(baseDesc.WidthScale) or 1) * wMul, 0.2, 5.0) end
 				if dMul ~= 1 then baseDesc.DepthScale = math.clamp((tonumber(baseDesc.DepthScale) or 1) * dMul, 0.2, 5.0) end
 				if hdMul ~= 1 then baseDesc.HeadScale = math.clamp((tonumber(baseDesc.HeadScale) or 1) * hdMul, 0.2, 5.0) end
+				if sc.BodyType ~= nil then baseDesc.BodyTypeScale = math.clamp(tonumber(sc.BodyType) or 0.3, 0, 1) end
+				if sc.Proportion ~= nil then baseDesc.ProportionScale = math.clamp(tonumber(sc.Proportion) or 1, 0, 1) end
 			end
 
 			-- 2. Skin Color
@@ -12327,12 +12483,27 @@ CardSelfEffects:CreateDropdown({
 	})
 	ModeContainers["__BodyExtraDrawer"].Parent = leftItemsContainer
 
+		local function CatalogDepthForWidth(w)
+			local v = (1 - (1 - (tonumber(w) or 1)) * 0.5) / 0.01
+			local fl = math.floor(v)
+			local frac = v - fl
+			if frac > 0.5 or (frac == 0.5 and fl % 2 ~= 0) then
+				fl = math.ceil(v)
+			end
+			return fl * 0.01
+		end
 		local function SetBodyScaleVal(scaleName, val)
-			BodySystemState.Scales = BodySystemState.Scales or { Height = 1, Width = 1, Depth = 1, Head = 1 }
+			BodySystemState.Scales = BodySystemState.Scales or { Height = 1, Width = 1, Depth = 1, Head = 1, BodyType = nil, Proportion = nil }
 			if scaleName == "BodyHeightScale" then BodySystemState.Scales.Height = val
-			elseif scaleName == "BodyWidthScale" then BodySystemState.Scales.Width = val
+			elseif scaleName == "BodyWidthScale" then
+				BodySystemState.Scales.Width = val
+				if BodySystemState.CatalogAutoDepth then
+					BodySystemState.Scales.Depth = CatalogDepthForWidth(val)
+				end
 			elseif scaleName == "BodyDepthScale" then BodySystemState.Scales.Depth = val
 			elseif scaleName == "HeadScale" then BodySystemState.Scales.Head = val
+			elseif scaleName == "BodyTypeScale" then BodySystemState.Scales.BodyType = val
+			elseif scaleName == "ProportionScale" then BodySystemState.Scales.Proportion = val
 			end
 			ApplyClientBodyScales()
 		end
@@ -12340,9 +12511,22 @@ CardSelfEffects:CreateDropdown({
 		SubBodyExtra:CreateSlider({ Name = "Body Width", Min = 0.5, Max = 2.0, Default = 1.0, Step = 0.05, ResetValue = 1.0, Callback = function(v) SetBodyScaleVal("BodyWidthScale", v) end })
 		SubBodyExtra:CreateSlider({ Name = "Body Depth", Min = 0.5, Max = 2.0, Default = 1.0, Step = 0.05, ResetValue = 1.0, Callback = function(v) SetBodyScaleVal("BodyDepthScale", v) end })
 		SubBodyExtra:CreateSlider({ Name = "Head Scale", Min = 0.5, Max = 2.0, Default = 1.0, Step = 0.05, ResetValue = 1.0, Callback = function(v) SetBodyScaleVal("HeadScale", v) end })
+		SubBodyExtra:CreateSlider({ Name = "Body Type (Rthro)", Min = 0.0, Max = 1.0, Default = 0.3, Step = 0.05, ResetValue = 0.3, Callback = function(v) SetBodyScaleVal("BodyTypeScale", v) end })
+		SubBodyExtra:CreateSlider({ Name = "Proportions", Min = 0.0, Max = 1.0, Default = 1.0, Step = 0.05, ResetValue = 1.0, Callback = function(v) SetBodyScaleVal("ProportionScale", v) end })
+		SubBodyExtra:CreateToggle({
+			Name = "Catalog Auto Depth (Width)",
+			Default = false,
+			Callback = function(v)
+				BodySystemState.CatalogAutoDepth = (v == true)
+				if v and BodySystemState.Scales then
+					BodySystemState.Scales.Depth = CatalogDepthForWidth(BodySystemState.Scales.Width)
+					ApplyClientBodyScales()
+				end
+			end,
+		})
 		SubBodyExtra:CreateDropdown({
 			Name = "Body Preset",
-			Options = { "Default", "Slim / Athletic", "Chibi / Mini", "Tall / Giant", "Buff / Heavy", "Blocky R6-Style" },
+			Options = { "Default", "Slim / Athletic", "Chibi / Mini", "Tall / Giant", "Buff / Heavy", "Blocky R6-Style", "Tall Rthro (Catalog)", "Rthro Slender" },
 			Default = "Default",
 			Callback = function(opt) ApplyBodyPreset(opt) end,
 		})
